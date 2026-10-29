@@ -59,4 +59,5 @@ app.*.map.json
 *.keystore
 credentials.json
 service-account*.json
+/scripts/time_tracker_credentials.txt
 .vscode/

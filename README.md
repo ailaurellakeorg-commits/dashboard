@@ -68,6 +68,43 @@ aggregate daily labor figures remain unchanged. The directory endpoint serves
 employee names and these interpreted amounts to clients that can access the
 server, so keep it on a trusted local network.
 
+## Attendance export automation
+
+Install Playwright and its Chromium browser once:
+
+```powershell
+python -m pip install -r scripts/requirements-attendance.txt
+python -m playwright install chromium
+```
+
+Run both exports sequentially:
+
+```powershell
+python scripts/attendance_export.py
+```
+
+After both exports complete, the visible Chromium window stays open so you can
+review the Yesterday report. Close that window when done; the temporary browser
+session is then discarded. Pass `--close-when-done` to close automatically.
+
+Put the portal credentials in `scripts/time_tracker_credentials.txt` using
+`login=...` and `password=...` lines. That file is ignored by Git and is read
+without printing its values. Each run opens visible Chromium in a fresh,
+temporary browser context, signs in from that file, waits at least five seconds
+after navigation and period changes, then exports `Previous Period` followed
+by `Yesterday` from `Time Card Summary (Previous)`. It names the first XML
+`previous_period_from_YYMMDD_to_YYMMDD_at_YYYYMMDDHHMMSS.xml`; the second is
+`yesterday_YYMMDD_at_YYYYMMDDHHMMSS.xml`. Date codes come from the report's
+displayed range, and timestamps are local export times. It saves both under
+`%USERPROFILE%\Downloads\AttendanceExports` and copies them to
+`C:\DATA\time_tracker`, creating that directory if needed. Set
+`ATTENDANCE_EXPORT_DIR` or pass `--download-dir` to change the download folder;
+set `ATTENDANCE_ARCHIVE_DIR` or pass `--archive-dir` to change the archive
+folder. The temporary browser context is closed after both exports, discarding
+its cookies, cache, and storage; only the ignored credentials file and exported
+reports remain on disk. The credentials file is plaintext, so protect it and
+rotate any password previously shared in chat.
+
 ## Project structure
 
 - `lib/config` — color and typography theme
