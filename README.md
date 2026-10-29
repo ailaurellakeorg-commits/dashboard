@@ -91,7 +91,8 @@ Put the portal credentials in `scripts/time_tracker_credentials.txt` using
 `login=...` and `password=...` lines. That file is ignored by Git and is read
 without printing its values. Each run opens visible Chromium in a fresh,
 temporary browser context, signs in from that file, waits at least five seconds
-after navigation and period changes, then exports `Previous Period` followed
+after navigation and period changes (plus three seconds after every click),
+then exports `Previous Period` followed
 by `Yesterday` from `Time Card Summary (Previous)`. It names the first XML
 `previous_period_from_YYMMDD_to_YYMMDD_at_YYYYMMDDHHMMSS.xml`; the second is
 `yesterday_YYMMDD_at_YYYYMMDDHHMMSS.xml`. Date codes come from the report's
@@ -104,6 +105,22 @@ folder. The temporary browser context is closed after both exports, discarding
 its cookies, cache, and storage; only the ignored credentials file and exported
 reports remain on disk. The credentials file is plaintext, so protect it and
 rotate any password previously shared in chat.
+
+## Census export automation
+
+```powershell
+python scripts/census_export.py
+```
+
+Put the PointClickCare login in `scripts/census_credentials.txt` using the same
+`login=...` / `password=...` format; the file is ignored by Git. The script
+opens visible Chromium in a fresh temporary context, completes the two-step
+sign-in, opens `ADMIN > Reports > Detailed Census`, checks only
+`Summary By Payer (by Day)` under `Show These Sections`, runs the report, and
+reads the report tab into JSON. It pauses three seconds after every click. The
+file is named `YYYYMMDDHHMMSS.json` and saved to `C:\DATA\census` (creating the
+folder if needed); set `CENSUS_OUTPUT_DIR` or pass `--output-dir` to change it,
+and pass `--keep-open` to leave Chromium open after saving.
 
 ## Project structure
 

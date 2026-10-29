@@ -17,6 +17,7 @@ CREDENTIALS_FILE = Path(__file__).with_name("time_tracker_credentials.txt")
 LOGIN_TIMEOUT_MS = 5 * 60 * 1000
 DOWNLOAD_TIMEOUT_MS = 2 * 60 * 1000
 DATA_SETTLE_MS = 5_000
+ACTION_DELAY_MS = 3_000
 PERIOD_RANGE_PATTERN = re.compile(
     r"From\s+\w{3}\s+[A-Za-z]{3}-\d{1,2}\s+\d{2,4}"
     r"\s+to\s+\w{3}\s+[A-Za-z]{3}-\d{1,2}\s+\d{2,4}"
@@ -92,6 +93,11 @@ def _wait_for_data(page) -> None:
     page.wait_for_timeout(DATA_SETTLE_MS)
 
 
+def _click(page, locator) -> None:
+    locator.click()
+    page.wait_for_timeout(ACTION_DELAY_MS)
+
+
 def _read_credentials(path: Path = CREDENTIALS_FILE) -> tuple[str, str]:
     if not path.is_file():
         raise FileNotFoundError(
@@ -125,7 +131,7 @@ def _wait_for_login(page) -> None:
     login, password = _read_credentials()
     account_field.fill(login)
     page.get_by_role("textbox", name="Password").fill(password)
-    page.get_by_role("button", name="enter", exact=True).click()
+    _click(page, page.get_by_role("button", name="enter", exact=True))
     page.get_by_text("Log Out", exact=True).wait_for(
         state="visible",
         timeout=LOGIN_TIMEOUT_MS,
@@ -136,9 +142,9 @@ def _wait_for_login(page) -> None:
 def _open_previous_period_summary(page) -> None:
     summary = page.get_by_text("Time Card Summary (Previous)", exact=True).first
     if not summary.is_visible():
-        page.get_by_text("Daily Operations", exact=True).click()
+        _click(page, page.get_by_text("Daily Operations", exact=True))
         summary.wait_for(state="visible", timeout=15_000)
-    summary.click()
+    _click(page, summary)
     _wait_for_data(page)
 
 
@@ -149,7 +155,7 @@ def _select_period(page, period_name: str) -> tuple[str, str]:
     current_period = period.input_value().strip()
     if current_period != period_name:
         old_range_text = period_range.inner_text(timeout=15_000)
-        period.click()
+        _click(page, period)
         period.fill("")
         period.press_sequentially(period_name, delay=35)
         period.press("Enter")
@@ -187,14 +193,14 @@ def _export_period(page, period_name: str, download_dir: Path, archive_dir: Path
 
     page.on("dialog", lambda dialog: dialog.accept())
     with page.expect_download(timeout=DOWNLOAD_TIMEOUT_MS) as pending:
-        page.get_by_text("Excel", exact=True).click()
+        _click(page, page.get_by_text("Excel", exact=True))
         confirmation = page.get_by_text(
             "File will download momentarily.",
             exact=False,
         )
         try:
             confirmation.wait_for(state="visible", timeout=2_000)
-            page.get_by_text("OK", exact=True).click()
+            _click(page, page.get_by_text("OK", exact=True))
         except PlaywrightTimeoutError:
             pass
 

@@ -60,4 +60,6 @@ app.*.map.json
 credentials.json
 service-account*.json
 /scripts/time_tracker_credentials.txt
+/scripts/census_credentials.txt
+/scripts/recordings/
 .vscode/
