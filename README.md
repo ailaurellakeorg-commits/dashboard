@@ -122,6 +122,20 @@ file is named `YYYYMMDDHHMMSS.json` and saved to `C:\DATA\census` (creating the
 folder if needed); set `CENSUS_OUTPUT_DIR` or pass `--output-dir` to change it,
 and pass `--keep-open` to leave Chromium open after saving.
 
+## Scheduled exports
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\install_exports_task.ps1
+```
+
+This registers one Windows Scheduled Task that runs `scripts/run_exports.py`
+every 6 hours. The runner executes the attendance export and then the census
+export, one after the other. A failure or timeout in one does not stop the
+other, and the task reports failure if either failed. The task runs only while
+you are signed in to Windows, skips a start if the previous run is still going,
+and stops a run after an hour. Re-running the installer replaces the task.
+
 ## Project structure
 
 - `lib/config` — color and typography theme
