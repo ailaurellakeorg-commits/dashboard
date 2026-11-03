@@ -4,13 +4,24 @@ import '../../../../models/dashboard_models.dart';
 import 'dashboard_event.dart';
 import 'dashboard_state.dart';
 
-/// Holds the date range shared by every dashboard section.
+/// Holds the date range of each dashboard section.
 class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   DashboardBloc({DateTime Function()? now})
     : _now = now ?? DateTime.now,
-      super(DashboardState(range: _defaultRange(now ?? DateTime.now))) {
+      super(
+        DashboardState(
+          range: _defaultRange(now ?? DateTime.now),
+          censusRange: _defaultRange(now ?? DateTime.now),
+        ),
+      ) {
     on<DashboardDateRangeChanged>(
-      (event, emit) => emit(DashboardState(range: event.range)),
+      (event, emit) => emit(
+        DashboardState(range: event.range, censusRange: state.censusRange),
+      ),
+    );
+    on<DashboardCensusRangeChanged>(
+      (event, emit) =>
+          emit(DashboardState(range: state.range, censusRange: event.range)),
     );
   }
 
@@ -41,6 +52,18 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     return DashboardDateRange(
       start: start.isBefore(available.start) ? available.start : start,
       end: available.end,
+    );
+  }
+
+  /// A whole calendar month, cut off at the available range.
+  DashboardDateRange monthRange(int year, int month) {
+    final available = availableRange;
+    final full = DashboardDateRange.month(year, month);
+    return DashboardDateRange(
+      start: full.start.isBefore(available.start)
+          ? available.start
+          : full.start,
+      end: full.end.isAfter(available.end) ? available.end : full.end,
     );
   }
 }

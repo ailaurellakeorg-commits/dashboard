@@ -3,6 +3,7 @@ import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 
 import '../../config/app_theme.dart';
 import '../../models/dashboard_models.dart';
+import '../../utils/date_formatters.dart';
 import 'app_card.dart';
 
 /// One matrix column: a day or a pay period. A null snapshot means nothing was exported.
@@ -203,6 +204,103 @@ class _LaborMatrixRow {
 
   final LaborDepartment department;
   final LaborEmployee? employee;
+}
+
+class CensusPayerMatrix extends StatelessWidget {
+  const CensusPayerMatrix({
+    super.key,
+    required this.range,
+    required this.data,
+    required this.selectedPayerCodes,
+    required this.onPayerSelectionChanged,
+  });
+
+  final DashboardDateRange range;
+  final CensusData data;
+  final Set<String> selectedPayerCodes;
+  final void Function(String payerCode, bool selected) onPayerSelectionChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final dates = range.dates.reversed.toList();
+    final payers = data.payers;
+    final reportedDays = dates.where(data.hasData).length;
+
+    // Row 0 is the facility total; payer rows follow.
+    return DetailMatrix(
+      matrixId:
+          'census-${range.start.toIso8601String()}-${range.end.toIso8601String()}',
+      title: 'Census by payer',
+      description:
+          '${payers.length} payers \u00b7 residents in house per day \u00b7 '
+          '$reportedDays/${dates.length} days reported',
+      rowCount: payers.length + 1,
+      columnCount: dates.length,
+      leadingColumnWidth: 250,
+      dataColumnWidth: 96,
+      headerHeight: 72,
+      rowHeight: 48,
+      cornerBuilder: (_) => const MatrixHeaderCell(
+        title: 'PAYER',
+        detail: 'Daily census',
+        leading: true,
+      ),
+      rowHeaderBuilder: (context, row) {
+        if (row == 0) {
+          return const Padding(
+            padding: EdgeInsets.only(left: 12),
+            child: MatrixHeaderCell(
+              title: 'Total census',
+              detail: 'All payers',
+              leading: true,
+            ),
+          );
+        }
+        final payer = payers[row - 1];
+        return Row(
+          children: [
+            Checkbox(
+              key: ValueKey('payer-toggle-${payer.code}'),
+              value: selectedPayerCodes.contains(payer.code),
+              onChanged: (selected) =>
+                  onPayerSelectionChanged(payer.code, selected ?? false),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            Expanded(
+              child: MatrixHeaderCell(
+                title: payer.name,
+                detail: '${payer.code} \u00b7 ${payer.type}',
+                leading: true,
+              ),
+            ),
+          ],
+        );
+      },
+      columnHeaderBuilder: (context, column) {
+        final date = dates[column];
+        final total = data.totalOn(date);
+        return MatrixHeaderCell(
+          title: formatShortDate(date),
+          detail: total == null ? 'No data\nreported' : '$total residents',
+          missing: total == null,
+        );
+      },
+      cellBuilder: (context, row, column) {
+        final date = dates[column];
+        final value = row == 0
+            ? data.totalOn(date)
+            : data.payerOn(payers[row - 1].code, date);
+        if (value == null) {
+          return const MatrixValueCell(primary: 'N/A', missing: true);
+        }
+        return MatrixValueCell(
+          primary: value == 0 ? '\u2014' : '$value',
+          emphasized: row == 0,
+        );
+      },
+    );
+  }
 }
 
 typedef MatrixIndexedBuilder = Widget Function(BuildContext context, int index);

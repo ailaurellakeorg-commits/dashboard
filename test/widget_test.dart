@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laurel_lake_dashboard/main.dart';
 import 'package:laurel_lake_dashboard/models/dashboard_models.dart';
+import 'package:laurel_lake_dashboard/repositories/census_repository.dart';
 import 'package:laurel_lake_dashboard/repositories/labor_directory_repository.dart';
 import 'package:laurel_lake_dashboard/repositories/time_tracking_repository.dart';
 import 'package:laurel_lake_dashboard/ui/screens/dashboard/bloc/dashboard_bloc.dart';
@@ -17,6 +18,7 @@ void main() {
         now: () => DateTime(2026, 11, 3),
         laborDirectoryRepository: _FakeLaborDirectoryRepository(),
         timeTrackingRepository: _FakeTimeTrackingRepository(),
+        censusRepository: _FakeCensusRepository(),
       ),
     );
     await tester.pumpAndSettle();
@@ -167,10 +169,46 @@ void main() {
     expect(find.text('Select at least one pay period.'), findsOneWidget);
   });
 
-  testWidgets('sections without a data source say so', (tester) async {
+  testWidgets('census tab shows daily census by payer for the range', (
+    tester,
+  ) async {
     await pumpApp(tester);
 
     await tester.tap(find.text('Census'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Census metrics'), findsOneWidget);
+    expect(metric(tester, 'Average census'), '26.0');
+    expect(metric(tester, 'Peak census'), '41');
+    expect(metric(tester, 'Lowest census'), '11');
+    expect(metric(tester, 'Latest census'), '41');
+    expect(find.text('October 1–31, 2026'), findsOneWidget);
+    expect(find.byType(MultiTrendChart), findsOneWidget);
+    expect(find.text('Private Pay'), findsOneWidget);
+
+    final showAll = const ValueKey('toggle-all-payers');
+    await tester.ensureVisible(find.byKey(showAll));
+    await tester.tap(find.byKey(showAll));
+    await tester.pumpAndSettle();
+    final chart = tester.widget<MultiTrendChart>(find.byType(MultiTrendChart));
+    expect(chart.series.map((series) => series.label), [
+      'Total',
+      'Private Pay',
+      'Medicare A',
+    ]);
+    expect(chart.startAtZero, isTrue);
+    expect(
+      chart.series.first.points.map((point) => point.value).whereType<double>(),
+      hasLength(31),
+    );
+    expect(find.text('N/A'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sections without a data source say so', (tester) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Overview'));
     await tester.pumpAndSettle();
 
     expect(
@@ -274,6 +312,38 @@ class _FakeTimeTrackingRepository implements TimeTrackingRepository {
       ),
     ],
   );
+}
+
+class _FakeCensusRepository implements CensusRepository {
+  @override
+  Future<CensusData> load() async {
+    final days = List.generate(31, (index) => index + 1);
+    return CensusData(
+      months: [
+        CensusMonth(
+          year: 2026,
+          month: 10,
+          sourceFile: '20261103044048.json',
+          extractedAt: DateTime(2026, 11, 3, 4, 40),
+          payers: [
+            CensusPayer(
+              name: 'Private Pay',
+              code: 'PVT',
+              type: 'Paid',
+              dailyByDay: {for (final day in days) day: 10},
+            ),
+            CensusPayer(
+              name: 'Medicare A',
+              code: 'MCA',
+              type: 'Paid',
+              dailyByDay: {for (final day in days) day: day},
+            ),
+          ],
+          totalByDay: {for (final day in days) day: 10 + day},
+        ),
+      ],
+    );
+  }
 }
 
 class _FakeLaborDirectoryRepository implements LaborDirectoryRepository {

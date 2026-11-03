@@ -201,6 +201,119 @@ class TimeTrackingData {
 
 enum LaborViewMode { day, period }
 
+class CensusPayer {
+  const CensusPayer({
+    required this.name,
+    required this.code,
+    required this.type,
+    required this.dailyByDay,
+  });
+
+  final String name;
+  final String code;
+  final String type;
+
+  /// Resident days keyed by day of month.
+  final Map<int, int> dailyByDay;
+}
+
+/// Daily census by payer for one calendar month, from its newest export.
+class CensusMonth {
+  const CensusMonth({
+    required this.year,
+    required this.month,
+    required this.sourceFile,
+    required this.extractedAt,
+    required this.payers,
+    required this.totalByDay,
+  });
+
+  factory CensusMonth.fromJson(Map<String, dynamic> json) {
+    final days = (json['days'] as List<dynamic>).cast<int>();
+    Map<int, int> byDay(List<dynamic> values) => {
+      for (var index = 0; index < days.length; index++)
+        days[index]: (values[index] as num).toInt(),
+    };
+    return CensusMonth(
+      year: json['year'] as int,
+      month: json['month'] as int,
+      sourceFile: json['sourceFile'] as String,
+      extractedAt: DateTime.parse(json['extractedAt'] as String),
+      payers: [
+        for (final payer in json['payers'] as List<dynamic>)
+          CensusPayer(
+            name: (payer as Map<String, dynamic>)['name'] as String,
+            code: payer['code'] as String,
+            type: payer['type'] as String,
+            dailyByDay: byDay(payer['daily'] as List<dynamic>),
+          ),
+      ],
+      totalByDay: byDay(json['totalDaily'] as List<dynamic>),
+    );
+  }
+
+  final int year;
+  final int month;
+  final String sourceFile;
+  final DateTime extractedAt;
+  final List<CensusPayer> payers;
+  final Map<int, int> totalByDay;
+
+  bool covers(DateTime date) => date.year == year && date.month == month;
+
+  /// Days after the export date are not reported yet.
+  bool hasData(DateTime date) =>
+      covers(date) &&
+      totalByDay.containsKey(date.day) &&
+      !date.isAfter(
+        DateTime(extractedAt.year, extractedAt.month, extractedAt.day),
+      );
+}
+
+class CensusData {
+  const CensusData({required this.months});
+
+  factory CensusData.fromJson(Map<String, dynamic> json) => CensusData(
+    months: [
+      for (final month in json['months'] as List<dynamic>)
+        CensusMonth.fromJson(month as Map<String, dynamic>),
+    ],
+  );
+
+  final List<CensusMonth> months;
+
+  CensusMonth? _monthOf(DateTime date) {
+    for (final month in months) {
+      if (month.hasData(date)) return month;
+    }
+    return null;
+  }
+
+  bool hasData(DateTime date) => _monthOf(date) != null;
+
+  int? totalOn(DateTime date) => _monthOf(date)?.totalByDay[date.day];
+
+  int? payerOn(String payerCode, DateTime date) {
+    final month = _monthOf(date);
+    if (month == null) return null;
+    for (final payer in month.payers) {
+      if (payer.code == payerCode) return payer.dailyByDay[date.day] ?? 0;
+    }
+    return 0;
+  }
+
+  /// Payers of every month, in the order of the newest month that lists them.
+  List<CensusPayer> get payers {
+    final byCode = <String, CensusPayer>{};
+    for (final month in months) {
+      for (final payer in month.payers) {
+        byCode[payer.code] = payer;
+      }
+    }
+    return byCode.values.toList();
+  }
+}
+
 class TrendPoint {
   const TrendPoint(this.label, this.value);
 

@@ -9,3 +9,9 @@ class DashboardDateRangeChanged extends DashboardEvent {
 
   final DashboardDateRange range;
 }
+
+class DashboardCensusRangeChanged extends DashboardEvent {
+  const DashboardCensusRangeChanged(this.range);
+
+  final DashboardDateRange range;
+}

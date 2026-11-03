@@ -141,6 +141,18 @@ file is named `YYYYMMDDHHMMSS.json` and saved to `C:\DATA\census` (creating the
 folder if needed); set `CENSUS_OUTPUT_DIR` or pass `--output-dir` to change it,
 and pass `--keep-open` to leave Chromium open after saving.
 
+### Census in the web app
+
+The server endpoint `/api/census` reads `DATA_DIR\census`, keeps the newest
+export for each month (the month comes from the report's `period`, such as
+"Monthly Census - Ending October 2026"), and returns the residents in house per
+payer per day. The Census section filters those days by its own date range
+and shows average, peak, lowest and latest census, a daily chart (total plus the
+payers ticked in the matrix), and a payer-by-day matrix. The range is separate
+from Labor's and opens on the whole month of the newest export until you pick
+one. Days with no export, or
+after the export date, show as missing.
+
 ## Scheduled exports
 
 ```powershell

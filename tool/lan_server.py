@@ -14,6 +14,17 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SPREADSHEET_NS = "{urn:schemas-microsoft-com:office:spreadsheet}"
 YESTERDAY_EXPORT = re.compile(r"^yesterday_(\d{6})_at_(\d{14})\.xml$")
 PERIOD_EXPORT = re.compile(r"^previous_period_from_(\d{6})_to_(\d{6})_at_(\d{14})\.xml$")
+CENSUS_PERIOD = re.compile(r"Ending\s+(?P<month>[A-Za-z]+)\s+(?P<year>\d{4})")
+MONTH_NUMBERS = {
+    name: number
+    for number, name in enumerate(
+        [
+            "january", "february", "march", "april", "may", "june",
+            "july", "august", "september", "october", "november", "december",
+        ],
+        start=1,
+    )
+}
 EMPLOYEE_LABEL = re.compile(r"^(?P<last>[^,]+),\s*(?P<first>.*?)\s*,\s*(?P<code>[^,\s]+)$")
 
 
@@ -230,9 +241,53 @@ def _parse_time_card(path, exported_stamp):
     }
 
 
+def load_census(data_dir):
+    """Newest Detailed Census export for every month, oldest month first."""
+    latest = {}
+    for path in (Path(data_dir) / "census").glob("*.json"):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+            match = CENSUS_PERIOD.search(report["period"])
+            month = MONTH_NUMBERS[match.group("month").lower()]
+            key = (int(match.group("year")), month)
+            # File names are YYYYMMDDHHMMSS export timestamps, so the larger name is newer.
+            if key not in latest or path.name > latest[key][0].name:
+                latest[key] = (path, report)
+        except (OSError, ValueError, KeyError, AttributeError):
+            continue
+    if not latest:
+        raise FileNotFoundError(f"No census exports found in {Path(data_dir) / 'census'}")
+
+    months = []
+    for (year, month), (path, report) in sorted(latest.items()):
+        days = report["days"]
+        months.append(
+            {
+                "year": year,
+                "month": month,
+                "sourceFile": path.name,
+                "extractedAt": report["extracted_at"],
+                "facility": report.get("facility", ""),
+                "days": days,
+                "payers": [
+                    {
+                        "name": payer["name"],
+                        "code": payer["code"],
+                        "type": payer.get("type", ""),
+                        "daily": payer["daily"],
+                    }
+                    for payer in report["payers"]
+                ],
+                "totalDaily": report["totals"]["total_days"]["daily"],
+            }
+        )
+    return {"months": months}
+
+
 API_ROUTES = {
     "/api/labor-directory": load_labor_directory,
     "/api/time-tracking": load_time_tracking,
+    "/api/census": load_census,
 }
 
 

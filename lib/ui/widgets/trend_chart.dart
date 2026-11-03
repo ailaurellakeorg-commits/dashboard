@@ -72,10 +72,12 @@ class MultiTrendChart extends StatelessWidget {
     super.key,
     required this.series,
     required this.axisFormat,
+    this.startAtZero = false,
   });
 
   final List<TrendSeries> series;
   final TrendAxisFormat axisFormat;
+  final bool startAtZero;
 
   @override
   Widget build(BuildContext context) {
@@ -93,11 +95,15 @@ class MultiTrendChart extends StatelessWidget {
           );
 
     return SizedBox(
-      height: 180,
+      height: 240,
       child: CustomPaint(
-        painter: _MultiTrendPainter(series: series, axisFormat: axisFormat),
+        painter: _MultiTrendPainter(
+          series: series,
+          axisFormat: axisFormat,
+          startAtZero: startAtZero,
+        ),
         child: Padding(
-          padding: const EdgeInsets.only(top: 152, left: 52),
+          padding: const EdgeInsets.only(top: 208, left: 52),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -116,14 +122,19 @@ class MultiTrendChart extends StatelessWidget {
 }
 
 class _MultiTrendPainter extends CustomPainter {
-  const _MultiTrendPainter({required this.series, required this.axisFormat});
+  const _MultiTrendPainter({
+    required this.series,
+    required this.axisFormat,
+    required this.startAtZero,
+  });
 
   final List<TrendSeries> series;
   final TrendAxisFormat axisFormat;
+  final bool startAtZero;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const chartHeight = 132.0;
+    const chartHeight = 190.0;
     const plotLeft = 52.0;
     const plotRight = 4.0;
     final values = series
@@ -133,13 +144,13 @@ class _MultiTrendPainter extends CustomPainter {
         .toList();
     if (values.isEmpty) return;
 
-    final minimum = values.reduce((a, b) => a < b ? a : b);
+    final minimum = startAtZero ? 0.0 : values.reduce((a, b) => a < b ? a : b);
     final maximum = values.reduce((a, b) => a > b ? a : b);
     final rawRange = (maximum - minimum)
         .abs()
         .clamp(1, double.infinity)
         .toDouble();
-    final axisMinimum = minimum - rawRange * .08;
+    final axisMinimum = startAtZero ? 0.0 : minimum - rawRange * .08;
     final axisMaximum = maximum + rawRange * .08;
     final range = axisMaximum - axisMinimum;
     final plotWidth = size.width - plotLeft - plotRight;
@@ -207,7 +218,9 @@ class _MultiTrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MultiTrendPainter oldDelegate) =>
-      oldDelegate.series != series || oldDelegate.axisFormat != axisFormat;
+      oldDelegate.series != series ||
+      oldDelegate.axisFormat != axisFormat ||
+      oldDelegate.startAtZero != startAtZero;
 }
 
 class _TrendPainter extends CustomPainter {

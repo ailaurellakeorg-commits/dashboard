@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../config/app_theme.dart';
 import '../../models/dashboard_models.dart';
+import '../../repositories/census_repository.dart';
 import '../../repositories/labor_directory_repository.dart';
 import '../../repositories/time_tracking_repository.dart';
 import '../../utils/date_formatters.dart';
@@ -23,10 +24,13 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  // Labor is the only section with a data source so far.
+  // Census and Labor have data sources; Overview and Expense do not yet.
   var _section = 2;
   var _laborViewMode = LaborViewMode.day;
   late Future<_LaborSource> _laborSource;
+  late Future<CensusData> _census;
+  final Set<String> _selectedPayerCodes = {};
+  var _censusRangeChosen = false;
   List<TimeTrackingSnapshot> _periods = const [];
   final Set<DateTime> _selectedPeriodStarts = {};
   var _periodSelectionInitialized = false;
@@ -36,6 +40,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _laborSource = _loadLaborSource();
+    _census = context.read<CensusRepository>().load();
+    _defaultCensusRange(_census);
+  }
+
+  /// Opens Census on the whole month of the newest export, until a range is chosen.
+  void _defaultCensusRange(Future<CensusData> census) {
+    final bloc = context.read<DashboardBloc>();
+    census.then((data) {
+      if (!mounted || _censusRangeChosen || data.months.isEmpty) return;
+      final latest = data.months.last;
+      bloc.add(
+        DashboardCensusRangeChanged(bloc.monthRange(latest.year, latest.month)),
+      );
+    }, onError: (_) {});
   }
 
   Future<_LaborSource> _loadLaborSource() async {
@@ -60,15 +78,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _selectRange(
     BuildContext context,
-    DashboardDateRange selectedRange,
-  ) async {
+    DashboardDateRange selectedRange, {
+    required bool forCensus,
+  }) async {
     final bloc = context.read<DashboardBloc>();
-    final periods = await _laborSource.then(
-      (source) => [
-        for (final period in source.timeTracking.periods) period.range,
-      ],
-      onError: (_) => <DashboardDateRange>[],
-    );
+    // Pay-period shortcuts only make sense for Labor.
+    final periods = forCensus
+        ? <DashboardDateRange>[]
+        : await _laborSource.then(
+            (source) => [
+              for (final period in source.timeTracking.periods) period.range,
+            ],
+            onError: (_) => <DashboardDateRange>[],
+          );
     if (!context.mounted) return;
     final range = await showDashboardDateRangePicker(
       context: context,
@@ -77,7 +99,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       periods: periods,
     );
     if (range != null && context.mounted) {
-      bloc.add(DashboardDateRangeChanged(range));
+      if (forCensus) {
+        _censusRangeChosen = true;
+        bloc.add(DashboardCensusRangeChanged(range));
+      } else {
+        bloc.add(DashboardDateRangeChanged(range));
+      }
     }
   }
 
@@ -99,6 +126,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: _DashboardContent(
                   section: _section,
                   range: state.range,
+                  censusRange: state.censusRange,
                   laborSource: _laborSource,
                   periods: _periods,
                   selectedPeriodStarts: _selectedPeriodStarts,
@@ -109,9 +137,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       _selectedPeriodStarts.remove(start);
                     }
                   }),
-                  onSelectRange: () => _selectRange(context, state.range),
-                  onRefresh: () =>
-                      setState(() => _laborSource = _loadLaborSource()),
+                  onSelectRange: () => _section == 1
+                      ? _selectRange(
+                          context,
+                          state.censusRange,
+                          forCensus: true,
+                        )
+                      : _selectRange(context, state.range, forCensus: false),
+                  onRefresh: () => setState(() {
+                    _laborSource = _loadLaborSource();
+                    _census = context.read<CensusRepository>().load();
+                  }),
+                  census: _census,
+                  selectedPayerCodes: _selectedPayerCodes,
+                  onPayerSelectionChanged: (payerCode, selected) =>
+                      setState(() {
+                        if (selected) {
+                          _selectedPayerCodes.add(payerCode);
+                        } else {
+                          _selectedPayerCodes.remove(payerCode);
+                        }
+                      }),
                   laborViewMode: _laborViewMode,
                   onLaborViewModeChanged: (mode) =>
                       setState(() => _laborViewMode = mode),
@@ -267,7 +313,11 @@ class _DashboardContent extends StatelessWidget {
   const _DashboardContent({
     required this.section,
     required this.range,
+    required this.censusRange,
     required this.laborSource,
+    required this.census,
+    required this.selectedPayerCodes,
+    required this.onPayerSelectionChanged,
     required this.periods,
     required this.selectedPeriodStarts,
     required this.onPeriodToggled,
@@ -281,7 +331,11 @@ class _DashboardContent extends StatelessWidget {
 
   final int section;
   final DashboardDateRange range;
+  final DashboardDateRange censusRange;
   final Future<_LaborSource> laborSource;
+  final Future<CensusData> census;
+  final Set<String> selectedPayerCodes;
+  final void Function(String payerCode, bool selected) onPayerSelectionChanged;
   final List<TimeTrackingSnapshot> periods;
   final Set<DateTime> selectedPeriodStarts;
   final void Function(DateTime start, bool selected) onPeriodToggled;
@@ -318,7 +372,7 @@ class _DashboardContent extends StatelessWidget {
                 _Header(
                   title: title.$1,
                   subtitle: title.$2,
-                  range: range,
+                  range: section == 1 ? censusRange : range,
                   onSelectRange: onSelectRange,
                   onRefresh: onRefresh,
                   rangeControl:
@@ -358,6 +412,14 @@ class _DashboardContent extends StatelessWidget {
                     selectedPeriodStarts: selectedPeriodStarts,
                     selectedDepartmentCodes: selectedDepartmentCodes,
                     onDepartmentSelectionChanged: onDepartmentSelectionChanged,
+                  )
+                else if (section == 1)
+                  _CensusTab(
+                    source: census,
+                    onRetry: onRefresh,
+                    range: censusRange,
+                    selectedPayerCodes: selectedPayerCodes,
+                    onPayerSelectionChanged: onPayerSelectionChanged,
                   )
                 else
                   const _NoDataCard(),
@@ -500,6 +562,252 @@ class _PeriodSelector extends StatelessWidget {
 
 String _periodLabel(TimeTrackingSnapshot period) =>
     '${formatShortDate(period.reportDate)} – ${formatShortDate(period.endDate)}';
+
+class _CensusTab extends StatelessWidget {
+  const _CensusTab({
+    required this.source,
+    required this.onRetry,
+    required this.range,
+    required this.selectedPayerCodes,
+    required this.onPayerSelectionChanged,
+  });
+
+  final Future<CensusData> source;
+  final VoidCallback onRetry;
+  final DashboardDateRange range;
+  final Set<String> selectedPayerCodes;
+  final void Function(String payerCode, bool selected) onPayerSelectionChanged;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<CensusData>(
+    future: source,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const AppCard(
+          child: SizedBox(
+            height: 120,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        );
+      }
+      final data = snapshot.data;
+      if (snapshot.hasError || data == null) {
+        return AppCard(
+          child: Row(
+            children: [
+              const Expanded(child: Text('Could not load census data.')),
+              IconButton(
+                tooltip: 'Retry loading census data',
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+        );
+      }
+      return Column(
+        children: [
+          _CensusMetricsPanel(range: range, data: data),
+          const SizedBox(height: 20),
+          _CensusChartPanel(
+            range: range,
+            data: data,
+            selectedPayerCodes: selectedPayerCodes,
+            onToggleAll: () {
+              final selectAll = selectedPayerCodes.length != data.payers.length;
+              for (final payer in data.payers) {
+                onPayerSelectionChanged(payer.code, selectAll);
+              }
+            },
+          ),
+          const SizedBox(height: 20),
+          CensusPayerMatrix(
+            range: range,
+            data: data,
+            selectedPayerCodes: selectedPayerCodes,
+            onPayerSelectionChanged: onPayerSelectionChanged,
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _CensusMetricsPanel extends StatelessWidget {
+  const _CensusMetricsPanel({required this.range, required this.data});
+
+  final DashboardDateRange range;
+  final CensusData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final reported = range.dates.where(data.hasData).toList();
+    final totals = [for (final date in reported) data.totalOn(date)!];
+    final exports = data.months
+        .where((month) => reported.any(month.covers))
+        .map((month) => month.extractedAt);
+    final latestExport = exports.isEmpty
+        ? null
+        : exports.reduce((a, b) => a.isAfter(b) ? a : b);
+    String stat(num? value, {int decimals = 0}) =>
+        value == null ? '\u2014' : value.toStringAsFixed(decimals);
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Census metrics', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Text(
+            '${reported.length} of ${range.dayCount} days in the range have census data'
+            '${latestExport == null ? '' : ' \u00b7 latest export ${formatShortDate(latestExport)}, ${latestExport.year}'}',
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 28,
+            runSpacing: 12,
+            children: [
+              _Metric(
+                label: 'Average census',
+                value: stat(
+                  totals.isEmpty
+                      ? null
+                      : totals.reduce((a, b) => a + b) / totals.length,
+                  decimals: 1,
+                ),
+              ),
+              _Metric(
+                label: 'Peak census',
+                value: stat(
+                  totals.isEmpty
+                      ? null
+                      : totals.reduce((a, b) => a > b ? a : b),
+                ),
+              ),
+              _Metric(
+                label: 'Lowest census',
+                value: stat(
+                  totals.isEmpty
+                      ? null
+                      : totals.reduce((a, b) => a < b ? a : b),
+                ),
+              ),
+              _Metric(
+                label: 'Latest census',
+                value: stat(totals.isEmpty ? null : totals.last),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CensusChartPanel extends StatelessWidget {
+  const _CensusChartPanel({
+    required this.range,
+    required this.data,
+    required this.selectedPayerCodes,
+    required this.onToggleAll,
+  });
+
+  final DashboardDateRange range;
+  final CensusData data;
+  final Set<String> selectedPayerCodes;
+  final VoidCallback onToggleAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final payers = data.payers;
+    final selected = payers
+        .where((payer) => selectedPayerCodes.contains(payer.code))
+        .toList();
+    final allValue =
+        selectedPayerCodes.length == payers.length && payers.isNotEmpty
+        ? true
+        : selectedPayerCodes.isEmpty
+        ? false
+        : null;
+    final hasData = range.dates.any(data.hasData);
+    List<TrendPoint> points(int? Function(DateTime) value) => [
+      for (final date in range.dates)
+        TrendPoint('${date.month}/${date.day}', value(date)?.toDouble()),
+    ];
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Daily census', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 18,
+            runSpacing: 8,
+            children: [
+              const _LaborLegendItem(label: 'Total', color: AppTheme.teal),
+              for (final payer in selected)
+                _LaborLegendItem(
+                  label: payer.name,
+                  color: _departmentColor(payers.indexOf(payer)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 240,
+            width: double.infinity,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppTheme.canvas,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: AppTheme.line),
+              ),
+              child: !hasData
+                  ? const Center(
+                      child: Text(
+                        'No census data in the selected range.',
+                        style: TextStyle(color: AppTheme.muted),
+                      ),
+                    )
+                  : MultiTrendChart(
+                      series: [
+                        TrendSeries(
+                          label: 'Total',
+                          points: points(data.totalOn),
+                          color: AppTheme.teal,
+                        ),
+                        for (final payer in selected)
+                          TrendSeries(
+                            label: payer.name,
+                            points: points(
+                              (date) => data.payerOn(payer.code, date),
+                            ),
+                            color: _departmentColor(payers.indexOf(payer)),
+                          ),
+                      ],
+                      axisFormat: TrendAxisFormat.number,
+                      startAtZero: true,
+                    ),
+            ),
+          ),
+          Row(
+            children: [
+              Checkbox(
+                key: const ValueKey('toggle-all-payers'),
+                visualDensity: VisualDensity.compact,
+                tristate: true,
+                value: allValue,
+                onChanged: payers.isEmpty ? null : (_) => onToggleAll(),
+              ),
+              const Text('Show all payers'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _NoDataCard extends StatelessWidget {
   const _NoDataCard();
@@ -805,7 +1113,7 @@ class _LaborChartPanel extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 160,
+            height: 240,
             width: double.infinity,
             child: DecoratedBox(
               decoration: BoxDecoration(
