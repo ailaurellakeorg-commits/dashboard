@@ -6,92 +6,19 @@ import '../../models/dashboard_models.dart';
 import '../../utils/date_formatters.dart';
 import 'app_card.dart';
 
-class BedOccupancyMatrix extends StatelessWidget {
-  const BedOccupancyMatrix({super.key, required this.data});
-
-  final DashboardData data;
-
-  @override
-  Widget build(BuildContext context) {
-    final recordsByDate = {
-      for (final record in data.dailyRecords) _dateKey(record.date): record,
-    };
-    final dates = data.calendarDates.reversed.toList();
-    final beds = data.bedIds;
-    return DetailMatrix(
-      matrixId:
-          'beds-${data.range.start.toIso8601String()}-${data.range.end.toIso8601String()}',
-      title: 'Bed occupancy detail',
-      description:
-          '${beds.length} beds · each cell shows occupied hours for that day',
-      rowCount: beds.length,
-      columnCount: dates.length,
-      leadingColumnWidth: 250,
-      dataColumnWidth: 108,
-      headerHeight: 72,
-      rowHeight: 48,
-      cornerBuilder: (_) => const MatrixHeaderCell(
-        title: 'BED',
-        detail: 'Selected-period occupancy',
-        leading: true,
-      ),
-      rowHeaderBuilder: (context, row) {
-        final bedId = beds[row];
-        final hours = data.dailyRecords.fold<double>(
-          0,
-          (sum, record) => sum + (record.bedOccupancyHours[bedId] ?? 0),
-        );
-        final days = data.dailyRecords
-            .where((record) => (record.bedOccupancyHours[bedId] ?? 0) > 0)
-            .length;
-        final percent = hours / (data.expectedDayCount * 24) * 100;
-        return MatrixHeaderCell(
-          title: bedId,
-          detail:
-              '${hours.toStringAsFixed(0)}h · $days/${data.expectedDayCount} days · ${percent.toStringAsFixed(0)}%',
-          leading: true,
-        );
-      },
-      columnHeaderBuilder: (context, column) {
-        final date = dates[column];
-        final record = recordsByDate[_dateKey(date)];
-        return MatrixHeaderCell(
-          title: formatShortDate(date),
-          detail: record == null
-              ? 'No data\nreported'
-              : '${record.census} occupied\nbeds',
-          missing: record == null,
-        );
-      },
-      cellBuilder: (context, row, column) {
-        final record = recordsByDate[_dateKey(dates[column])];
-        if (record == null) {
-          return const MatrixValueCell(primary: 'N/A', missing: true);
-        }
-        final hours = record.bedOccupancyHours[beds[row]] ?? 0;
-        return MatrixValueCell(
-          primary: hours == 0 ? '—' : '${hours.toStringAsFixed(0)}h',
-          emphasized: hours == 24,
-          partial: hours > 0 && hours < 24,
-        );
-      },
-    );
-  }
-}
-
 class EmployeeLaborMatrix extends StatefulWidget {
   const EmployeeLaborMatrix({
     super.key,
-    required this.data,
+    required this.range,
     required this.departments,
-    required this.analytics,
+    required this.days,
     required this.selectedDepartmentCodes,
     required this.onDepartmentSelectionChanged,
   });
 
-  final DashboardData data;
+  final DashboardDateRange range;
   final List<LaborDepartment> departments;
-  final LaborAnalyticsData? analytics;
+  final List<TimeTrackingSnapshot> days;
   final Set<String> selectedDepartmentCodes;
   final void Function(String departmentCode, bool selected)
   onDepartmentSelectionChanged;
@@ -105,14 +32,17 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
 
   @override
   Widget build(BuildContext context) {
-    final data = widget.data;
-    final analyticsByDate = {
-      for (final record
-          in widget.analytics?.dailyRecords ??
-              const <DailyDepartmentLaborRecord>[])
-        _dateKey(record.date): record,
+    final range = widget.range;
+    final dayByDate = {
+      for (final day in widget.days) _dateKey(day.reportDate): day,
     };
-    final dates = data.calendarDates.reversed.toList();
+    final entriesByDate = {
+      for (final day in widget.days)
+        _dateKey(day.reportDate): {
+          for (final entry in day.entries) entry.employeeCode: entry,
+        },
+    };
+    final dates = range.dates.reversed.toList();
     final visibleRows = <_LaborMatrixRow>[];
     for (final department in widget.departments) {
       visibleRows.add(_LaborMatrixRow.department(department));
@@ -131,11 +61,11 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
 
     return DetailMatrix(
       matrixId:
-          'labor-${data.range.start.toIso8601String()}-${data.range.end.toIso8601String()}',
+          'labor-${range.start.toIso8601String()}-${range.end.toIso8601String()}',
       title: 'Employee labor detail',
       description:
           '$employeeCount employees across ${widget.departments.length} departments · '
-          '${widget.analytics == null ? 'live employee-day costs unavailable' : 'synthetic demo hours and costs'}',
+          'hours per day from exported time cards',
       rowCount: visibleRows.length,
       columnCount: dates.length,
       leadingColumnWidth: 250,
@@ -144,7 +74,7 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
       rowHeight: 64,
       cornerBuilder: (_) => const MatrixHeaderCell(
         title: 'DEPARTMENT / EMPLOYEE',
-        detail: 'Rates and daily totals',
+        detail: 'Rates and daily hours',
         leading: true,
       ),
       rowHeaderBuilder: (context, row) {
@@ -205,53 +135,38 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
       },
       columnHeaderBuilder: (context, column) {
         final date = dates[column];
-        final record = analyticsByDate[_dateKey(date)];
-        if (widget.analytics == null || record == null) {
-          return MatrixHeaderCell(
-            title: formatShortDate(date),
-            detail: 'Live data\nunavailable',
-          );
-        }
-        final allDepartmentValues = record.departments.values;
-        final laborCost = allDepartmentValues.fold<double>(
-          0,
-          (total, value) => total + value.laborCost,
-        );
-        final laborHours = allDepartmentValues.fold<double>(
-          0,
-          (total, value) => total + value.workedHours,
-        );
+        final day = dayByDate[_dateKey(date)];
         return MatrixHeaderCell(
           title: formatShortDate(date),
-          detail:
-              '${laborHours.toStringAsFixed(1)}h\n${formatCurrency(laborCost)}',
+          detail: day == null
+              ? 'No time cards\nexported'
+              : '${day.totalHours.toStringAsFixed(1)}h\n${day.employeesWithHours} employees',
+          missing: day == null,
         );
       },
       cellBuilder: (context, row, column) {
+        final key = _dateKey(dates[column]);
+        final day = dayByDate[key];
+        if (day == null) {
+          return const MatrixValueCell(primary: 'N/A', missing: true);
+        }
         final matrixRow = visibleRows[row];
-        final dailyRecord = analyticsByDate[_dateKey(dates[column])];
-        if (matrixRow.employee == null) {
-          final departmentDay =
-              dailyRecord?.departments[matrixRow.department.code];
-          if (departmentDay == null) return const SizedBox.shrink();
-          if (departmentDay.workedHours == 0) {
-            return const MatrixValueCell(primary: '—');
-          }
+        final employee = matrixRow.employee;
+        if (employee == null) {
+          final hours = matrixRow.department.hoursOn(day);
           return MatrixValueCell(
-            primary: '${departmentDay.workedHours.toStringAsFixed(1)}h',
-            secondary: formatCurrency(departmentDay.laborCost),
+            primary: hours == 0 ? '—' : '${hours.toStringAsFixed(1)}h',
           );
         }
-
-        final employeeDay = dailyRecord?.employees[matrixRow.employee!.code];
-        if (employeeDay == null) return const SizedBox.shrink();
-        if (employeeDay.workedHours == 0) {
+        final entry = entriesByDate[key]?[employee.code];
+        if (entry == null || !entry.hasHours) {
           return const MatrixValueCell(primary: '—');
         }
         return MatrixValueCell(
-          primary: '${employeeDay.workedHours.toStringAsFixed(1)}h',
-          secondary: formatCurrency(employeeDay.cost),
-          emphasized: employeeDay.overtimeHours > 0,
+          primary: '${entry.totalHours.toStringAsFixed(1)}h',
+          emphasized: entry.hours.keys.any(
+            (code) => code.toUpperCase().startsWith('OT'),
+          ),
         );
       },
     );

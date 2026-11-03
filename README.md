@@ -1,19 +1,16 @@
 # Laurel Lake Executive Dashboard
 
-A Flutter Web skeleton for a board-level view of census, labor, and expense.
+A Flutter Web dashboard for census, labor, and expense.
 
-The project exposes a `DashboardRepository` boundary, a `DashboardBloc`, and an
-synthetic daily demo dataset covering July 2026 through the current date. The
-dashboard opens to the current month to date, and demo records and calendar
-month shortcuts extend automatically as time advances. Future dates are disabled. A
-vertically scrollable calendar supports preset months and custom ranges spanning
-multiple months. Replace `DemoDashboardRepository` with the Microsoft 365/API
-data pipeline once the Phase 1 reporting exports are available.
+The app contains no mock data. Only the Labor section has a data source today:
+the employee directory and the exported time cards (see below). Overview,
+Census, and Expense show a placeholder until their data pipelines exist.
 
-The Census view includes a two-dimensional day-by-bed occupancy matrix. The
-Labor view includes an employee-by-day matrix with worked hours and labor cost.
-Both use pinned headers and lazy two-dimensional scrolling for large ranges.
-
+The date range (default: the last 14 days) is shared by every section, and
+future dates are disabled. The vertically scrollable calendar supports preset
+months and custom ranges. The Labor view filters its metrics, chart, time
+entries, and employee-by-day matrix by that range. Both matrix and chart use
+pinned headers and lazy two-dimensional scrolling for large ranges.
 ## Run locally
 
 ```bash
@@ -63,8 +60,8 @@ the repository.
 
 Employee pay subtitles use `Location_Code` as the amount, as configured for
 this dashboard: `HOURLY` is shown per hour, and `SALARY`/`SALN80` as salary.
-Employee-by-day cells remain blank until daily employee costs are available;
-aggregate daily labor figures remain unchanged. The directory endpoint serves
+Employee-by-day cells show hours from the exported time cards; labor cost is
+not available. The directory endpoint serves
 employee names and these interpreted amounts to clients that can access the
 server, so keep it on a trusted local network.
 
@@ -106,6 +103,17 @@ its cookies, cache, and storage; only the ignored credentials file and exported
 reports remain on disk. The credentials file is plaintext, so protect it and
 rotate any password previously shared in chat.
 
+### Time entries in the web app
+
+In the Labor section, the server endpoint `/api/time-tracking` reads
+`DATA_DIR\time_tracker`, keeps the newest
+`yesterday_<YYMMDD>_at_<timestamp>.xml` file for each report day (the
+`previous_*` pay-period files are ignored), and returns all of those days. The
+app shows the days inside the selected date range: metrics, a daily hours chart,
+the **Time entries** panel (employees with hours, grouped by department), and the
+employee-by-day matrix. Days without an export show as missing. Employee codes
+missing from `Employees.csv` are listed under "Not in employee directory".
+
 ## Census export automation
 
 ```powershell
@@ -139,6 +147,6 @@ and stops a run after an hour. Re-running the installer replaces the task.
 ## Project structure
 
 - `lib/config` — color and typography theme
-- `lib/models` — dashboard view models
-- `lib/repositories` — data contract plus demo data
+- `lib/models` — view models
+- `lib/repositories` — HTTP clients for the directory and time-tracking endpoints
 - `lib/ui` — responsive screens, BLoC events/states, and reusable visuals

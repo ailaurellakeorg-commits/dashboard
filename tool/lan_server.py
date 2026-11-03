@@ -1,6 +1,9 @@
 import csv
 import json
 import os
+import re
+import xml.etree.ElementTree as ET
+from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,6 +11,9 @@ from urllib.parse import urlsplit
 
 PORT = 8080
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SPREADSHEET_NS = "{urn:schemas-microsoft-com:office:spreadsheet}"
+YESTERDAY_EXPORT = re.compile(r"^yesterday_(\d{6})_at_(\d{14})\.xml$")
+EMPLOYEE_LABEL = re.compile(r"^(?P<last>[^,]+),\s*(?P<first>.*?)\s*,\s*(?P<code>[^,\s]+)$")
 
 
 def _load_data_directory():
@@ -115,6 +121,106 @@ def load_labor_directory(data_dir):
     ]
 
 
+def find_latest_yesterday_exports(time_tracker_dir):
+    """Map each report day code to its newest (export stamp, path)."""
+    latest = {}
+    for path in Path(time_tracker_dir).glob("yesterday_*_at_*.xml"):
+        match = YESTERDAY_EXPORT.match(path.name)
+        if match:
+            # The export timestamp orders snapshots; the report day repeats across them.
+            day_code, stamp = match.group(1), match.group(2)
+            if day_code not in latest or stamp > latest[day_code][0]:
+                latest[day_code] = (stamp, path)
+    if not latest:
+        raise FileNotFoundError(f"No yesterday_*_at_*.xml export found in {time_tracker_dir}")
+    return latest
+
+
+def _spreadsheet_row_values(row):
+    values, index = [], 0
+    for cell in row.findall(f"{SPREADSHEET_NS}Cell"):
+        explicit_index = cell.get(f"{SPREADSHEET_NS}Index")
+        if explicit_index:
+            index = int(explicit_index) - 1
+        values.extend([""] * (index - len(values)))
+        data = cell.find(f"{SPREADSHEET_NS}Data")
+        values.append((data.text or "").strip() if data is not None else "")
+        index += 1
+    return values
+
+
+def _hours(value):
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def load_time_tracking(data_dir):
+    exports = find_latest_yesterday_exports(Path(data_dir) / "time_tracker")
+    return {
+        "days": [
+            _parse_time_card(path, day_code, stamp)
+            for day_code, (stamp, path) in sorted(exports.items())
+        ]
+    }
+
+
+def _parse_time_card(path, day_code, exported_stamp):
+    rows = ET.parse(path).getroot().findall(f".//{SPREADSHEET_NS}Table/{SPREADSHEET_NS}Row")
+    if not rows:
+        raise ValueError(f"{path.name} contains no rows")
+
+    header = _spreadsheet_row_values(rows[0])
+    if len(header) < 3 or header[0].lower() != "employee":
+        raise ValueError(f"{path.name} does not look like a time card export")
+    pay_codes = [code.strip() for code in header[1:-1]]
+
+    entries, totals = [], {}
+    for row in rows[1:]:
+        values = _spreadsheet_row_values(row)
+        if not values or not values[0]:
+            continue
+        hours = {}
+        for code, value in zip(pay_codes, values[1:-1]):
+            amount = _hours(value)
+            if amount:
+                hours[code] = amount
+        total_hours = _hours(values[-1]) if len(values) > 1 else None
+        if total_hours is None:
+            total_hours = sum(hours.values())
+
+        if values[0].lower() == "totals":
+            totals = {"byPayCode": hours, "totalHours": total_hours}
+            continue
+        label = EMPLOYEE_LABEL.match(values[0])
+        if label is None:
+            continue
+        entries.append(
+            {
+                "employeeCode": label.group("code"),
+                "name": f"{label.group('first').strip()} {label.group('last').strip()}".strip(),
+                "hours": hours,
+                "totalHours": total_hours,
+            }
+        )
+
+    return {
+        "sourceFile": path.name,
+        "reportDate": datetime.strptime(day_code, "%y%m%d").date().isoformat(),
+        "exportedAt": datetime.strptime(exported_stamp, "%Y%m%d%H%M%S").isoformat(),
+        "payCodes": pay_codes,
+        "totals": totals,
+        "entries": entries,
+    }
+
+
+API_ROUTES = {
+    "/api/labor-directory": load_labor_directory,
+    "/api/time-tracking": load_time_tracking,
+}
+
+
 class NoCacheHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")
@@ -134,13 +240,12 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if urlsplit(self.path).path == "/api/labor-directory":
+        route = API_ROUTES.get(urlsplit(self.path).path)
+        if route is not None:
             try:
-                data_dir = _load_data_directory()
-                payload = load_labor_directory(data_dir)
-            except (OSError, ValueError) as error:
-                payload = {"error": str(error)}
-                self._send_json(payload, status=500)
+                payload = route(_load_data_directory())
+            except (OSError, ValueError, ET.ParseError) as error:
+                self._send_json({"error": str(error)}, status=500)
                 return
             self._send_json(payload)
             return

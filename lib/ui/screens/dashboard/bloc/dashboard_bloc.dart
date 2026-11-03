@@ -1,61 +1,46 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../models/dashboard_models.dart';
-import '../../../../repositories/dashboard_repository.dart';
 import 'dashboard_event.dart';
 import 'dashboard_state.dart';
 
+/// Holds the date range shared by every dashboard section.
 class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
-  DashboardBloc({required this.repository})
-    : super(DashboardInitial(range: _defaultRange(repository))) {
-    on<DashboardLoadRequested>(_onLoadRequested);
-    on<DashboardRefreshRequested>(_onRefreshRequested);
-    on<DashboardDateRangeChanged>(_onDateRangeChanged);
-  }
-
-  final DashboardRepository repository;
-
-  static DashboardDateRange _defaultRange(DashboardRepository repository) {
-    final available = repository.availableRange;
-    final monthStart = DateTime(available.end.year, available.end.month);
-    return DashboardDateRange(
-      start: monthStart.isBefore(available.start)
-          ? available.start
-          : monthStart,
-      end: available.end,
+  DashboardBloc({DateTime Function()? now})
+    : _now = now ?? DateTime.now,
+      super(DashboardState(range: _defaultRange(now ?? DateTime.now))) {
+    on<DashboardDateRangeChanged>(
+      (event, emit) => emit(DashboardState(range: event.range)),
     );
   }
 
-  Future<void> _onLoadRequested(
-    DashboardLoadRequested event,
-    Emitter<DashboardState> emit,
-  ) => _load(range: event.range ?? _defaultRange(repository), emit: emit);
+  // Time card exports began in October 2026.
+  static final _firstDataDay = DateTime(2026, 10);
+  static const _defaultDays = 14;
 
-  Future<void> _onRefreshRequested(
-    DashboardRefreshRequested event,
-    Emitter<DashboardState> emit,
-  ) => _load(range: state.range, emit: emit);
+  final DateTime Function() _now;
 
-  Future<void> _onDateRangeChanged(
-    DashboardDateRangeChanged event,
-    Emitter<DashboardState> emit,
-  ) => _load(range: event.range, emit: emit);
+  DashboardDateRange get availableRange => _availableRange(_now);
 
-  Future<void> _load({
-    required DashboardDateRange range,
-    required Emitter<DashboardState> emit,
-  }) async {
-    emit(DashboardLoading(range: range));
-    try {
-      final data = await repository.loadDashboard(range: range);
-      emit(DashboardLoaded(range: range, data: data));
-    } catch (_) {
-      emit(
-        DashboardFailure(
-          range: range,
-          message: 'The dashboard could not be loaded. Please try again.',
-        ),
-      );
-    }
+  static DashboardDateRange _availableRange(DateTime Function() now) {
+    final current = now();
+    final today = DateTime(current.year, current.month, current.day);
+    return DashboardDateRange(
+      start: _firstDataDay,
+      end: today.isBefore(_firstDataDay) ? _firstDataDay : today,
+    );
+  }
+
+  static DashboardDateRange _defaultRange(DateTime Function() now) {
+    final available = _availableRange(now);
+    final start = DateTime(
+      available.end.year,
+      available.end.month,
+      available.end.day - (_defaultDays - 1),
+    );
+    return DashboardDateRange(
+      start: start.isBefore(available.start) ? available.start : start,
+      end: available.end,
+    );
   }
 }
