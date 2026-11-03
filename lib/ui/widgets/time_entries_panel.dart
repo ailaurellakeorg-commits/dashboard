@@ -11,23 +11,23 @@ const _unmatchedGroupCode = '__not_in_directory__';
 class TimeEntriesPanel extends StatelessWidget {
   const TimeEntriesPanel({
     super.key,
-    required this.range,
+    required this.emptyMessage,
     required this.days,
     required this.departments,
+    this.unit = 'day',
   });
 
-  final DashboardDateRange range;
+  final String emptyMessage;
   final List<TimeTrackingSnapshot> days;
   final List<LaborDepartment> departments;
+
+  /// Singular name of what each snapshot covers, such as "day" or "pay period".
+  final String unit;
 
   @override
   Widget build(BuildContext context) {
     if (days.isEmpty) {
-      return AppCard(
-        child: Text(
-          'No time cards were exported for ${formatDateRange(range.start, range.end)}.',
-        ),
-      );
+      return AppCard(child: Text(emptyMessage));
     }
     final employees = _aggregate();
     final groups = _groups(employees);
@@ -50,13 +50,13 @@ class TimeEntriesPanel extends StatelessWidget {
           Text('Time entries', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(
-            '${days.length} ${days.length == 1 ? 'day' : 'days'} with time cards · '
+            '${days.length} $unit${days.length == 1 ? '' : 's'} with time cards · '
             '${employees.length} employees · ${totalHours.toStringAsFixed(2)} h',
             key: const ValueKey('time-entries-summary'),
           ),
           const SizedBox(height: 4),
           Text(
-            'Newest export for each day; latest exported '
+            'Newest export for each $unit; latest exported '
             '${formatShortDate(latestExport)}, ${latestExport.year} $latestTime',
             style: const TextStyle(fontSize: 12, color: AppTheme.muted),
           ),

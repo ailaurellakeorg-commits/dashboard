@@ -129,23 +129,30 @@ class TimeTrackingEntry {
   bool get hasHours => totalHours > 0;
 }
 
-/// One report day, taken from the newest "yesterday" export for that day.
+/// Time cards from one export: a single report day, or a whole pay period.
 class TimeTrackingSnapshot {
-  const TimeTrackingSnapshot({
+  TimeTrackingSnapshot({
     required this.sourceFile,
     required this.reportDate,
+    DateTime? endDate,
     required this.exportedAt,
     required this.payCodes,
     required this.totalsByPayCode,
     required this.totalHours,
     required this.entries,
-  });
+  }) : endDate = endDate ?? reportDate;
 
   factory TimeTrackingSnapshot.fromJson(Map<String, dynamic> json) {
     final totals = json['totals'] as Map<String, dynamic>;
+    final start = DateTime.parse(
+      (json['reportDate'] ?? json['startDate']) as String,
+    );
     return TimeTrackingSnapshot(
       sourceFile: json['sourceFile'] as String,
-      reportDate: DateTime.parse(json['reportDate'] as String),
+      reportDate: start,
+      endDate: json['endDate'] == null
+          ? null
+          : DateTime.parse(json['endDate'] as String),
       exportedAt: DateTime.parse(json['exportedAt'] as String),
       payCodes: (json['payCodes'] as List<dynamic>).cast<String>(),
       totalsByPayCode: (totals['byPayCode'] as Map<String, dynamic>).map(
@@ -162,12 +169,18 @@ class TimeTrackingSnapshot {
   }
 
   final String sourceFile;
+
+  /// First day covered; for a daily export this is the report day.
   final DateTime reportDate;
+  final DateTime endDate;
   final DateTime exportedAt;
   final List<String> payCodes;
   final Map<String, double> totalsByPayCode;
   final double totalHours;
   final List<TimeTrackingEntry> entries;
+
+  DashboardDateRange get range =>
+      DashboardDateRange(start: reportDate, end: endDate);
 
   double get overtimeHours => totalsByPayCode.entries
       .where((entry) => entry.key.toUpperCase().startsWith('OT'))
@@ -175,6 +188,18 @@ class TimeTrackingSnapshot {
 
   int get employeesWithHours => entries.where((entry) => entry.hasHours).length;
 }
+
+class TimeTrackingData {
+  const TimeTrackingData({required this.days, required this.periods});
+
+  /// Newest export for each report day, oldest first.
+  final List<TimeTrackingSnapshot> days;
+
+  /// Newest export for each pay period, oldest first.
+  final List<TimeTrackingSnapshot> periods;
+}
+
+enum LaborViewMode { day, period }
 
 class TrendPoint {
   const TrendPoint(this.label, this.value);

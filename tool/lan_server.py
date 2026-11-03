@@ -13,6 +13,7 @@ PORT = 8080
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SPREADSHEET_NS = "{urn:schemas-microsoft-com:office:spreadsheet}"
 YESTERDAY_EXPORT = re.compile(r"^yesterday_(\d{6})_at_(\d{14})\.xml$")
+PERIOD_EXPORT = re.compile(r"^previous_period_from_(\d{6})_to_(\d{6})_at_(\d{14})\.xml$")
 EMPLOYEE_LABEL = re.compile(r"^(?P<last>[^,]+),\s*(?P<first>.*?)\s*,\s*(?P<code>[^,\s]+)$")
 
 
@@ -121,18 +122,17 @@ def load_labor_directory(data_dir):
     ]
 
 
-def find_latest_yesterday_exports(time_tracker_dir):
-    """Map each report day code to its newest (export stamp, path)."""
+def _latest_exports(time_tracker_dir, glob, pattern):
+    """Map each export's date codes to its newest (export stamp, path)."""
     latest = {}
-    for path in Path(time_tracker_dir).glob("yesterday_*_at_*.xml"):
-        match = YESTERDAY_EXPORT.match(path.name)
+    for path in Path(time_tracker_dir).glob(glob):
+        match = pattern.match(path.name)
         if match:
-            # The export timestamp orders snapshots; the report day repeats across them.
-            day_code, stamp = match.group(1), match.group(2)
-            if day_code not in latest or stamp > latest[day_code][0]:
-                latest[day_code] = (stamp, path)
-    if not latest:
-        raise FileNotFoundError(f"No yesterday_*_at_*.xml export found in {time_tracker_dir}")
+            # The export timestamp orders snapshots; the same day or period repeats across them.
+            *date_codes, stamp = match.groups()
+            key = tuple(date_codes)
+            if key not in latest or stamp > latest[key][0]:
+                latest[key] = (stamp, path)
     return latest
 
 
@@ -156,17 +156,33 @@ def _hours(value):
         return None
 
 
+def _iso_date(code):
+    return datetime.strptime(code, "%y%m%d").date().isoformat()
+
+
 def load_time_tracking(data_dir):
-    exports = find_latest_yesterday_exports(Path(data_dir) / "time_tracker")
+    time_tracker_dir = Path(data_dir) / "time_tracker"
+    days = _latest_exports(time_tracker_dir, "yesterday_*_at_*.xml", YESTERDAY_EXPORT)
+    periods = _latest_exports(time_tracker_dir, "previous_period_from_*_at_*.xml", PERIOD_EXPORT)
+    if not days and not periods:
+        raise FileNotFoundError(f"No time tracker exports found in {time_tracker_dir}")
     return {
         "days": [
-            _parse_time_card(path, day_code, stamp)
-            for day_code, (stamp, path) in sorted(exports.items())
-        ]
+            {**_parse_time_card(path, stamp), "reportDate": _iso_date(day_code)}
+            for (day_code,), (stamp, path) in sorted(days.items())
+        ],
+        "periods": [
+            {
+                **_parse_time_card(path, stamp),
+                "startDate": _iso_date(start_code),
+                "endDate": _iso_date(end_code),
+            }
+            for (start_code, end_code), (stamp, path) in sorted(periods.items())
+        ],
     }
 
 
-def _parse_time_card(path, day_code, exported_stamp):
+def _parse_time_card(path, exported_stamp):
     rows = ET.parse(path).getroot().findall(f".//{SPREADSHEET_NS}Table/{SPREADSHEET_NS}Row")
     if not rows:
         raise ValueError(f"{path.name} contains no rows")
@@ -207,7 +223,6 @@ def _parse_time_card(path, day_code, exported_stamp):
 
     return {
         "sourceFile": path.name,
-        "reportDate": datetime.strptime(day_code, "%y%m%d").date().isoformat(),
         "exportedAt": datetime.strptime(exported_stamp, "%Y%m%d%H%M%S").isoformat(),
         "payCodes": pay_codes,
         "totals": totals,

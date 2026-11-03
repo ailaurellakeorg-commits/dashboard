@@ -114,6 +114,17 @@ the **Time entries** panel (employees with hours, grouped by department), and th
 employee-by-day matrix. Days without an export show as missing. Employee codes
 missing from `Employees.csv` are listed under "Not in employee directory".
 
+The endpoint also returns `periods`: the newest
+`previous_period_from_<YYMMDD>_to_<YYMMDD>_at_<timestamp>.xml` for each pay
+period. Those files hold one aggregated row per employee, with no daily
+entries. The **Per day / Per period** switch in the Labor header chooses
+between the two. Per period replaces the date range button with one chip per
+pay period; select any number of them (the newest starts selected) and each
+becomes a matrix column, so periods can be compared side by side, with total
+hours over the pay-code breakdown (for example `RG1 20.0 + PTO 3.0`). The daily
+chart is hidden. In per-day mode the date picker lists the available pay
+periods next to the month shortcuts.
+
 ## Census export automation
 
 ```powershell

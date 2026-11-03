@@ -5,8 +5,7 @@ import 'package:http/http.dart' as http;
 import '../models/dashboard_models.dart';
 
 abstract interface class TimeTrackingRepository {
-  /// Newest snapshot for every report day, oldest first.
-  Future<List<TimeTrackingSnapshot>> loadDays();
+  Future<TimeTrackingData> load();
 }
 
 class HttpTimeTrackingRepository implements TimeTrackingRepository {
@@ -15,7 +14,7 @@ class HttpTimeTrackingRepository implements TimeTrackingRepository {
   final http.Client? client;
 
   @override
-  Future<List<TimeTrackingSnapshot>> loadDays() async {
+  Future<TimeTrackingData> load() async {
     const configuredBaseUrl = String.fromEnvironment('LABOR_API_BASE_URL');
     final baseUri = configuredBaseUrl.isEmpty
         ? Uri.base
@@ -31,13 +30,16 @@ class HttpTimeTrackingRepository implements TimeTrackingRepository {
           : null;
       throw StateError(message ?? 'Time tracking request failed.');
     }
-    if (decoded is! Map<String, dynamic> || decoded['days'] is! List) {
+    if (decoded is! Map<String, dynamic> ||
+        decoded['days'] is! List ||
+        decoded['periods'] is! List) {
       throw const FormatException('Time tracking response is invalid.');
     }
-    return (decoded['days'] as List<dynamic>)
+    List<TimeTrackingSnapshot> parse(String key) => (decoded[key] as List)
         .map(
-          (day) => TimeTrackingSnapshot.fromJson(day as Map<String, dynamic>),
+          (item) => TimeTrackingSnapshot.fromJson(item as Map<String, dynamic>),
         )
         .toList();
+    return TimeTrackingData(days: parse('days'), periods: parse('periods'));
   }
 }

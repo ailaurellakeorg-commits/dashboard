@@ -118,6 +118,55 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('per period mode shows pay period totals by pay code', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Per period'));
+    await tester.pumpAndSettle();
+
+    expect(metric(tester, 'Total hours'), '23.0');
+    expect(find.byType(MultiTrendChart), findsNothing);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('time-entries-summary')))
+          .data,
+      '1 pay period with time cards · 1 employees · 23.00 h',
+    );
+    expect(find.text('Oct 18 – Oct 31'), findsNWidgets(2));
+    expect(find.byIcon(Icons.calendar_month_outlined), findsNothing);
+    await tester.ensureVisible(find.byTooltip('Expand department'));
+    await tester.tap(find.byTooltip('Expand department'));
+    await tester.pumpAndSettle();
+    expect(find.text('RG1 20.0 + PTO 3.0'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('per period mode compares the selected pay periods', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Per period'));
+    await tester.pumpAndSettle();
+    expect(metric(tester, 'Total hours'), '23.0');
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Oct 4 – Oct 17'));
+    await tester.pumpAndSettle();
+    expect(metric(tester, 'Total hours'), '63.0');
+    expect(find.text('Oct 4 – Oct 17'), findsNWidgets(2));
+    expect(find.text('Oct 18 – Oct 31'), findsNWidgets(2));
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Oct 18 – Oct 31'));
+    await tester.pumpAndSettle();
+    expect(metric(tester, 'Total hours'), '40.0');
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Oct 4 – Oct 17'));
+    await tester.pumpAndSettle();
+    expect(metric(tester, 'Total hours'), '0.0');
+    expect(find.text('Select at least one pay period.'), findsOneWidget);
+  });
+
   testWidgets('sections without a data source say so', (tester) async {
     await pumpApp(tester);
 
@@ -147,44 +196,84 @@ TimeTrackingSnapshot _day(
 
 class _FakeTimeTrackingRepository implements TimeTrackingRepository {
   @override
-  Future<List<TimeTrackingSnapshot>> loadDays() async => [
-    _day(
-      29,
-      const [
-        TimeTrackingEntry(
-          employeeCode: '1',
-          name: 'Avery Brooks',
-          hours: {'RG1': 8, 'OT1': 1.5},
-          totalHours: 9.5,
-        ),
-        TimeTrackingEntry(
-          employeeCode: '2',
-          name: 'Taylor Carter',
-          hours: {},
-          totalHours: 0,
-        ),
-      ],
-      const {'RG1': 8, 'OT1': 1.5},
-    ),
-    _day(
-      30,
-      const [
-        TimeTrackingEntry(
-          employeeCode: '1',
-          name: 'Avery Brooks',
-          hours: {'RG1': 4},
-          totalHours: 4,
-        ),
-        TimeTrackingEntry(
-          employeeCode: '999',
-          name: 'Unknown Person',
-          hours: {'RG1': 2.5},
-          totalHours: 2.5,
-        ),
-      ],
-      const {'RG1': 6.5},
-    ),
-  ];
+  Future<TimeTrackingData> load() async => TimeTrackingData(
+    periods: [
+      TimeTrackingSnapshot(
+        sourceFile:
+            'previous_period_from_261004_to_261017_at_20261031223505.xml',
+        reportDate: DateTime(2026, 10, 4),
+        endDate: DateTime(2026, 10, 17),
+        exportedAt: DateTime(2026, 10, 31, 22, 35),
+        payCodes: const ['RG1'],
+        totalsByPayCode: const {'RG1': 40},
+        totalHours: 40,
+        entries: const [
+          TimeTrackingEntry(
+            employeeCode: '2',
+            name: 'Taylor Carter',
+            hours: {'RG1': 40},
+            totalHours: 40,
+          ),
+        ],
+      ),
+      TimeTrackingSnapshot(
+        sourceFile:
+            'previous_period_from_261018_to_261031_at_20261103043955.xml',
+        reportDate: DateTime(2026, 10, 18),
+        endDate: DateTime(2026, 10, 31),
+        exportedAt: DateTime(2026, 11, 3, 4, 39),
+        payCodes: const ['RG1', 'PTO'],
+        totalsByPayCode: const {'RG1': 20, 'PTO': 3},
+        totalHours: 23,
+        entries: const [
+          TimeTrackingEntry(
+            employeeCode: '1',
+            name: 'Avery Brooks',
+            hours: {'RG1': 20, 'PTO': 3},
+            totalHours: 23,
+          ),
+        ],
+      ),
+    ],
+    days: [
+      _day(
+        29,
+        const [
+          TimeTrackingEntry(
+            employeeCode: '1',
+            name: 'Avery Brooks',
+            hours: {'RG1': 8, 'OT1': 1.5},
+            totalHours: 9.5,
+          ),
+          TimeTrackingEntry(
+            employeeCode: '2',
+            name: 'Taylor Carter',
+            hours: {},
+            totalHours: 0,
+          ),
+        ],
+        const {'RG1': 8, 'OT1': 1.5},
+      ),
+      _day(
+        30,
+        const [
+          TimeTrackingEntry(
+            employeeCode: '1',
+            name: 'Avery Brooks',
+            hours: {'RG1': 4},
+            totalHours: 4,
+          ),
+          TimeTrackingEntry(
+            employeeCode: '999',
+            name: 'Unknown Person',
+            hours: {'RG1': 2.5},
+            totalHours: 2.5,
+          ),
+        ],
+        const {'RG1': 6.5},
+      ),
+    ],
+  );
 }
 
 class _FakeLaborDirectoryRepository implements LaborDirectoryRepository {

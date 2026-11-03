@@ -32,15 +32,33 @@ void main() {
                 ],
               },
             ],
+            'periods': [
+              {
+                'sourceFile': 'previous_period_from_261018_to_261031_at_20261103043955.xml',
+                'startDate': '2026-10-18',
+                'endDate': '2026-10-31',
+                'exportedAt': '2026-11-03T04:39:55',
+                'payCodes': ['RG1'],
+                'totals': {
+                  'byPayCode': {'RG1': 20},
+                  'totalHours': 20,
+                },
+                'entries': [],
+              },
+            ],
           }),
           200,
         );
       }),
     );
 
-    final days = await repository.loadDays();
+    final data = await repository.load();
+    final days = data.days;
 
+    expect(data.periods.single.reportDate, DateTime(2026, 10, 18));
+    expect(data.periods.single.endDate, DateTime(2026, 10, 31));
     expect(days.single.reportDate, DateTime(2026, 10, 30));
+    expect(days.single.endDate, DateTime(2026, 10, 30));
     expect(days.single.totalHours, 11.5);
     expect(days.single.overtimeHours, 1.5);
     expect(days.single.employeesWithHours, 1);
@@ -55,7 +73,7 @@ void main() {
     );
 
     expect(
-      repository.loadDays(),
+      repository.load(),
       throwsA(
         isA<StateError>().having((e) => e.message, 'message', 'No export'),
       ),

@@ -25,18 +25,56 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   // Labor is the only section with a data source so far.
   var _section = 2;
-  var _refreshCount = 0;
+  var _laborViewMode = LaborViewMode.day;
+  late Future<_LaborSource> _laborSource;
+  List<TimeTrackingSnapshot> _periods = const [];
+  final Set<DateTime> _selectedPeriodStarts = {};
+  var _periodSelectionInitialized = false;
   final Set<String> _selectedDepartmentCodes = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _laborSource = _loadLaborSource();
+  }
+
+  Future<_LaborSource> _loadLaborSource() async {
+    final directory = context.read<LaborDirectoryRepository>();
+    final timeTracking = context.read<TimeTrackingRepository>();
+    final (departments, data) = await (
+      directory.loadDepartments(),
+      timeTracking.load(),
+    ).wait;
+    if (mounted) {
+      setState(() {
+        _periods = data.periods;
+        // Start with the newest pay period selected.
+        if (!_periodSelectionInitialized && data.periods.isNotEmpty) {
+          _selectedPeriodStarts.add(data.periods.last.reportDate);
+          _periodSelectionInitialized = true;
+        }
+      });
+    }
+    return _LaborSource(departments, data);
+  }
 
   Future<void> _selectRange(
     BuildContext context,
     DashboardDateRange selectedRange,
   ) async {
     final bloc = context.read<DashboardBloc>();
+    final periods = await _laborSource.then(
+      (source) => [
+        for (final period in source.timeTracking.periods) period.range,
+      ],
+      onError: (_) => <DashboardDateRange>[],
+    );
+    if (!context.mounted) return;
     final range = await showDashboardDateRangePicker(
       context: context,
       selectedRange: selectedRange,
       availableRange: bloc.availableRange,
+      periods: periods,
     );
     if (range != null && context.mounted) {
       bloc.add(DashboardDateRangeChanged(range));
@@ -61,9 +99,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: _DashboardContent(
                   section: _section,
                   range: state.range,
-                  refreshCount: _refreshCount,
+                  laborSource: _laborSource,
+                  periods: _periods,
+                  selectedPeriodStarts: _selectedPeriodStarts,
+                  onPeriodToggled: (start, selected) => setState(() {
+                    if (selected) {
+                      _selectedPeriodStarts.add(start);
+                    } else {
+                      _selectedPeriodStarts.remove(start);
+                    }
+                  }),
                   onSelectRange: () => _selectRange(context, state.range),
-                  onRefresh: () => setState(() => _refreshCount++),
+                  onRefresh: () =>
+                      setState(() => _laborSource = _loadLaborSource()),
+                  laborViewMode: _laborViewMode,
+                  onLaborViewModeChanged: (mode) =>
+                      setState(() => _laborViewMode = mode),
                   selectedDepartmentCodes: _selectedDepartmentCodes,
                   onDepartmentSelectionChanged: (departmentCode, selected) =>
                       setState(() {
@@ -216,18 +267,28 @@ class _DashboardContent extends StatelessWidget {
   const _DashboardContent({
     required this.section,
     required this.range,
-    required this.refreshCount,
+    required this.laborSource,
+    required this.periods,
+    required this.selectedPeriodStarts,
+    required this.onPeriodToggled,
     required this.onSelectRange,
     required this.onRefresh,
+    required this.laborViewMode,
+    required this.onLaborViewModeChanged,
     required this.selectedDepartmentCodes,
     required this.onDepartmentSelectionChanged,
   });
 
   final int section;
   final DashboardDateRange range;
-  final int refreshCount;
+  final Future<_LaborSource> laborSource;
+  final List<TimeTrackingSnapshot> periods;
+  final Set<DateTime> selectedPeriodStarts;
+  final void Function(DateTime start, bool selected) onPeriodToggled;
   final VoidCallback onSelectRange;
   final VoidCallback onRefresh;
+  final LaborViewMode laborViewMode;
+  final ValueChanged<LaborViewMode> onLaborViewModeChanged;
   final Set<String> selectedDepartmentCodes;
   final void Function(String departmentCode, bool selected)
   onDepartmentSelectionChanged;
@@ -260,13 +321,41 @@ class _DashboardContent extends StatelessWidget {
                   range: range,
                   onSelectRange: onSelectRange,
                   onRefresh: onRefresh,
+                  rangeControl:
+                      section == 2 && laborViewMode == LaborViewMode.period
+                      ? _PeriodSelector(
+                          periods: periods,
+                          selectedStarts: selectedPeriodStarts,
+                          onToggled: onPeriodToggled,
+                        )
+                      : null,
+                  sectionControl: section == 2
+                      ? SegmentedButton<LaborViewMode>(
+                          segments: const [
+                            ButtonSegment(
+                              value: LaborViewMode.day,
+                              label: Text('Per day'),
+                            ),
+                            ButtonSegment(
+                              value: LaborViewMode.period,
+                              label: Text('Per period'),
+                            ),
+                          ],
+                          selected: {laborViewMode},
+                          showSelectedIcon: false,
+                          onSelectionChanged: (selection) =>
+                              onLaborViewModeChanged(selection.single),
+                        )
+                      : null,
                 ),
                 const SizedBox(height: 28),
                 if (section == 2)
                   _LaborTab(
-                    // A new key rebuilds the tab, which reloads the exported files.
-                    key: ValueKey('labor-$refreshCount'),
+                    source: laborSource,
+                    onRetry: onRefresh,
                     range: range,
+                    viewMode: laborViewMode,
+                    selectedPeriodStarts: selectedPeriodStarts,
                     selectedDepartmentCodes: selectedDepartmentCodes,
                     onDepartmentSelectionChanged: onDepartmentSelectionChanged,
                   )
@@ -288,6 +377,8 @@ class _Header extends StatelessWidget {
     required this.range,
     required this.onSelectRange,
     required this.onRefresh,
+    this.rangeControl,
+    this.sectionControl,
   });
 
   final String title;
@@ -295,6 +386,10 @@ class _Header extends StatelessWidget {
   final DashboardDateRange range;
   final VoidCallback onSelectRange;
   final VoidCallback onRefresh;
+
+  /// Replaces the date range button when set.
+  final Widget? rangeControl;
+  final Widget? sectionControl;
 
   @override
   Widget build(BuildContext context) {
@@ -339,7 +434,11 @@ class _Header extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 8,
                 runSpacing: 8,
-                children: [refreshButton, dateRangeButton],
+                children: [
+                  refreshButton,
+                  rangeControl ?? dateRangeButton,
+                  ?sectionControl,
+                ],
               ),
             ],
           );
@@ -351,13 +450,56 @@ class _Header extends StatelessWidget {
             Expanded(child: heading),
             refreshButton,
             const SizedBox(width: 8),
-            dateRangeButton,
+            if (rangeControl case final control?)
+              Flexible(
+                child: Align(alignment: Alignment.centerRight, child: control),
+              )
+            else
+              dateRangeButton,
+            if (sectionControl != null) ...[
+              const SizedBox(width: 12),
+              const Expanded(child: SizedBox.shrink()),
+              sectionControl!,
+            ],
           ],
         );
       },
     );
   }
 }
+
+class _PeriodSelector extends StatelessWidget {
+  const _PeriodSelector({
+    required this.periods,
+    required this.selectedStarts,
+    required this.onToggled,
+  });
+
+  final List<TimeTrackingSnapshot> periods;
+  final Set<DateTime> selectedStarts;
+  final void Function(DateTime start, bool selected) onToggled;
+
+  @override
+  Widget build(BuildContext context) => periods.isEmpty
+      ? const Text('No pay periods exported')
+      : Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final period in periods)
+              FilterChip(
+                label: Text(_periodLabel(period)),
+                selected: selectedStarts.contains(period.reportDate),
+                onSelected: (selected) =>
+                    onToggled(period.reportDate, selected),
+              ),
+          ],
+        );
+}
+
+String _periodLabel(TimeTrackingSnapshot period) =>
+    '${formatShortDate(period.reportDate)} – ${formatShortDate(period.endDate)}';
 
 class _NoDataCard extends StatelessWidget {
   const _NoDataCard();
@@ -377,51 +519,35 @@ class _NoDataCard extends StatelessWidget {
 }
 
 class _LaborSource {
-  const _LaborSource(this.departments, this.days);
+  const _LaborSource(this.departments, this.timeTracking);
 
   final List<LaborDepartment> departments;
-  final List<TimeTrackingSnapshot> days;
+  final TimeTrackingData timeTracking;
 }
 
-class _LaborTab extends StatefulWidget {
+class _LaborTab extends StatelessWidget {
   const _LaborTab({
-    super.key,
+    required this.source,
+    required this.onRetry,
     required this.range,
+    required this.viewMode,
+    required this.selectedPeriodStarts,
     required this.selectedDepartmentCodes,
     required this.onDepartmentSelectionChanged,
   });
 
+  final Future<_LaborSource> source;
+  final VoidCallback onRetry;
   final DashboardDateRange range;
+  final LaborViewMode viewMode;
+  final Set<DateTime> selectedPeriodStarts;
   final Set<String> selectedDepartmentCodes;
   final void Function(String departmentCode, bool selected)
   onDepartmentSelectionChanged;
 
   @override
-  State<_LaborTab> createState() => _LaborTabState();
-}
-
-class _LaborTabState extends State<_LaborTab> {
-  late Future<_LaborSource> _source;
-
-  @override
-  void initState() {
-    super.initState();
-    _source = _load();
-  }
-
-  Future<_LaborSource> _load() async {
-    final directory = context.read<LaborDirectoryRepository>();
-    final timeTracking = context.read<TimeTrackingRepository>();
-    final (departments, days) = await (
-      directory.loadDepartments(),
-      timeTracking.loadDays(),
-    ).wait;
-    return _LaborSource(departments, days);
-  }
-
-  @override
   Widget build(BuildContext context) => FutureBuilder<_LaborSource>(
-    future: _source,
+    future: source,
     builder: (context, snapshot) {
       if (snapshot.connectionState == ConnectionState.waiting) {
         return const AppCard(
@@ -431,8 +557,8 @@ class _LaborTabState extends State<_LaborTab> {
           ),
         );
       }
-      final source = snapshot.data;
-      if (snapshot.hasError || source == null) {
+      final loaded = snapshot.data;
+      if (snapshot.hasError || loaded == null) {
         return AppCard(
           child: Row(
             children: [
@@ -441,7 +567,7 @@ class _LaborTabState extends State<_LaborTab> {
               ),
               IconButton(
                 tooltip: 'Retry loading labor data',
-                onPressed: () => setState(() => _source = _load()),
+                onPressed: onRetry,
                 icon: const Icon(Icons.refresh),
               ),
             ],
@@ -449,41 +575,79 @@ class _LaborTabState extends State<_LaborTab> {
         );
       }
 
-      final range = widget.range;
-      final days = source.days
-          .where((day) => range.contains(day.reportDate))
-          .toList();
+      final byPeriod = viewMode == LaborViewMode.period;
+      final departments = loaded.departments;
+      // Pay periods are shown whole, even when only part of one is in range.
+      final snapshots = byPeriod
+          ? loaded.timeTracking.periods
+                .where(
+                  (period) => selectedPeriodStarts.contains(period.reportDate),
+                )
+                .toList()
+          : loaded.timeTracking.days
+                .where((day) => range.contains(day.reportDate))
+                .toList();
+      final dayByDate = {for (final day in snapshots) day.reportDate: day};
+      final columns = byPeriod
+          ? [
+              for (final period in snapshots.reversed)
+                LaborMatrixColumn(
+                  title: _periodLabel(period),
+                  snapshot: period,
+                ),
+            ]
+          : [
+              for (final date in range.dates.reversed)
+                LaborMatrixColumn(
+                  title: formatShortDate(date),
+                  snapshot: dayByDate[date],
+                ),
+            ];
       return Column(
         children: [
-          _LaborMetricsPanel(range: range, days: days),
-          const SizedBox(height: 20),
-          _LaborChartPanel(
+          _LaborMetricsPanel(
             range: range,
-            days: days,
-            departments: source.departments,
-            selectedDepartmentCodes: widget.selectedDepartmentCodes,
-            onToggleAll: () {
-              final selectAll =
-                  widget.selectedDepartmentCodes.length !=
-                  source.departments.length;
-              for (final department in source.departments) {
-                widget.onDepartmentSelectionChanged(department.code, selectAll);
-              }
-            },
+            snapshots: snapshots,
+            byPeriod: byPeriod,
           ),
           const SizedBox(height: 20),
+          if (!byPeriod) ...[
+            _LaborChartPanel(
+              range: range,
+              days: snapshots,
+              departments: departments,
+              selectedDepartmentCodes: selectedDepartmentCodes,
+              onToggleAll: () {
+                final selectAll =
+                    selectedDepartmentCodes.length != departments.length;
+                for (final department in departments) {
+                  onDepartmentSelectionChanged(department.code, selectAll);
+                }
+              },
+            ),
+            const SizedBox(height: 20),
+          ],
           TimeEntriesPanel(
-            range: range,
-            days: days,
-            departments: source.departments,
+            emptyMessage: byPeriod
+                ? 'Select at least one pay period.'
+                : 'No time cards were exported for ${formatDateRange(range.start, range.end)}.',
+            days: snapshots,
+            departments: departments,
+            unit: byPeriod ? 'pay period' : 'day',
           ),
           const SizedBox(height: 20),
           EmployeeLaborMatrix(
-            range: range,
-            departments: source.departments,
-            days: days,
-            selectedDepartmentCodes: widget.selectedDepartmentCodes,
-            onDepartmentSelectionChanged: widget.onDepartmentSelectionChanged,
+            matrixId: byPeriod
+                ? 'labor-period-${snapshots.map((period) => period.reportDate.toIso8601String()).join(',')}'
+                : 'labor-day-${range.start.toIso8601String()}-${range.end.toIso8601String()}',
+            description:
+                'hours per ${byPeriod ? 'pay period' : 'day'} from exported time cards',
+            columns: columns,
+            departments: departments,
+            selectedDepartmentCodes: selectedDepartmentCodes,
+            onDepartmentSelectionChanged: onDepartmentSelectionChanged,
+            selectable: !byPeriod,
+            dataColumnWidth: byPeriod ? 170 : 120,
           ),
           const SizedBox(height: 22),
           const _DataNote(),
@@ -494,15 +658,23 @@ class _LaborTabState extends State<_LaborTab> {
 }
 
 class _LaborMetricsPanel extends StatelessWidget {
-  const _LaborMetricsPanel({required this.range, required this.days});
+  const _LaborMetricsPanel({
+    required this.range,
+    required this.snapshots,
+    required this.byPeriod,
+  });
 
   final DashboardDateRange range;
-  final List<TimeTrackingSnapshot> days;
+  final List<TimeTrackingSnapshot> snapshots;
+  final bool byPeriod;
 
   @override
   Widget build(BuildContext context) {
-    final totalHours = days.fold<double>(0, (sum, day) => sum + day.totalHours);
-    final overtimeHours = days.fold<double>(
+    final totalHours = snapshots.fold<double>(
+      0,
+      (sum, day) => sum + day.totalHours,
+    );
+    final overtimeHours = snapshots.fold<double>(
       0,
       (sum, day) => sum + day.overtimeHours,
     );
@@ -513,8 +685,13 @@ class _LaborMetricsPanel extends StatelessWidget {
           Text('Labor metrics', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(
-            '${days.length} of ${range.dayCount} days in the range have time cards · '
-            'labor cost needs payroll amounts, which are not available.',
+            byPeriod
+                ? snapshots.isEmpty
+                      ? 'No pay period is selected.'
+                      : 'Selected pay periods: ${snapshots.map(_periodLabel).join(', ')} · '
+                            'labor cost needs payroll amounts, which are not available.'
+                : '${snapshots.length} of ${range.dayCount} days in the range have time cards · '
+                      'labor cost needs payroll amounts, which are not available.',
           ),
           const SizedBox(height: 14),
           Wrap(

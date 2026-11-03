@@ -11,11 +11,13 @@ Future<DashboardDateRange?> showDashboardDateRangePicker({
   required BuildContext context,
   required DashboardDateRange selectedRange,
   required DashboardDateRange availableRange,
+  List<DashboardDateRange> periods = const [],
 }) => showDialog<DashboardDateRange>(
   context: context,
   builder: (_) => _DashboardDateRangeDialog(
     selectedRange: selectedRange,
     availableRange: availableRange,
+    periods: periods,
   ),
 );
 
@@ -23,10 +25,12 @@ class _DashboardDateRangeDialog extends StatefulWidget {
   const _DashboardDateRangeDialog({
     required this.selectedRange,
     required this.availableRange,
+    required this.periods,
   });
 
   final DashboardDateRange selectedRange;
   final DashboardDateRange availableRange;
+  final List<DashboardDateRange> periods;
 
   @override
   State<_DashboardDateRangeDialog> createState() =>
@@ -65,12 +69,16 @@ class _DashboardDateRangeDialogState extends State<_DashboardDateRangeDialog> {
 
   void _selectMonth(DateTime month) {
     final fullMonth = DashboardDateRange.month(month.year, month.month);
+    _selectShortcut(fullMonth);
+  }
+
+  void _selectShortcut(DashboardDateRange shortcut) {
     final available = widget.availableRange;
     final range = DashboardDateRange(
-      start: fullMonth.start.isBefore(available.start)
+      start: shortcut.start.isBefore(available.start)
           ? available.start
-          : fullMonth.start,
-      end: fullMonth.end.isAfter(available.end) ? available.end : fullMonth.end,
+          : shortcut.start,
+      end: shortcut.end.isAfter(available.end) ? available.end : shortcut.end,
     );
     _controller
       ..clearSelectedDates()
@@ -158,6 +166,30 @@ class _DashboardDateRangeDialogState extends State<_DashboardDateRangeDialog> {
                   ),
                 ),
               ),
+              if (widget.periods.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final period in widget.periods)
+                          ActionChip(
+                            avatar: const Icon(
+                              Icons.payments_outlined,
+                              size: 16,
+                            ),
+                            tooltip: 'Pay period',
+                            label: Text(
+                              '${formatShortDate(period.start)} – ${formatShortDate(period.end)}',
+                            ),
+                            onPressed: () => _selectShortcut(period),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               const SizedBox(height: 8),
               const Divider(height: 1, color: AppTheme.line),
               Expanded(

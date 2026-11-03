@@ -3,25 +3,40 @@ import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
 
 import '../../config/app_theme.dart';
 import '../../models/dashboard_models.dart';
-import '../../utils/date_formatters.dart';
 import 'app_card.dart';
+
+/// One matrix column: a day or a pay period. A null snapshot means nothing was exported.
+class LaborMatrixColumn {
+  const LaborMatrixColumn({required this.title, required this.snapshot});
+
+  final String title;
+  final TimeTrackingSnapshot? snapshot;
+}
 
 class EmployeeLaborMatrix extends StatefulWidget {
   const EmployeeLaborMatrix({
     super.key,
-    required this.range,
+    required this.matrixId,
+    required this.description,
+    required this.columns,
     required this.departments,
-    required this.days,
     required this.selectedDepartmentCodes,
     required this.onDepartmentSelectionChanged,
+    this.selectable = true,
+    this.dataColumnWidth = 120,
   });
 
-  final DashboardDateRange range;
+  final String matrixId;
+  final String description;
+  final List<LaborMatrixColumn> columns;
   final List<LaborDepartment> departments;
-  final List<TimeTrackingSnapshot> days;
   final Set<String> selectedDepartmentCodes;
   final void Function(String departmentCode, bool selected)
   onDepartmentSelectionChanged;
+
+  /// Whether departments carry chart-selection checkboxes.
+  final bool selectable;
+  final double dataColumnWidth;
 
   @override
   State<EmployeeLaborMatrix> createState() => _EmployeeLaborMatrixState();
@@ -32,17 +47,15 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
 
   @override
   Widget build(BuildContext context) {
-    final range = widget.range;
-    final dayByDate = {
-      for (final day in widget.days) _dateKey(day.reportDate): day,
-    };
-    final entriesByDate = {
-      for (final day in widget.days)
-        _dateKey(day.reportDate): {
-          for (final entry in day.entries) entry.employeeCode: entry,
+    final columns = widget.columns;
+    final entriesByColumn = [
+      for (final column in columns)
+        {
+          for (final entry
+              in column.snapshot?.entries ?? const <TimeTrackingEntry>[])
+            entry.employeeCode: entry,
         },
-    };
-    final dates = range.dates.reversed.toList();
+    ];
     final visibleRows = <_LaborMatrixRow>[];
     for (final department in widget.departments) {
       visibleRows.add(_LaborMatrixRow.department(department));
@@ -60,21 +73,20 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
     );
 
     return DetailMatrix(
-      matrixId:
-          'labor-${range.start.toIso8601String()}-${range.end.toIso8601String()}',
+      matrixId: widget.matrixId,
       title: 'Employee labor detail',
       description:
           '$employeeCount employees across ${widget.departments.length} departments · '
-          'hours per day from exported time cards',
+          '${widget.description}',
       rowCount: visibleRows.length,
-      columnCount: dates.length,
+      columnCount: columns.length,
       leadingColumnWidth: 250,
-      dataColumnWidth: 120,
+      dataColumnWidth: widget.dataColumnWidth,
       headerHeight: 72,
       rowHeight: 72,
       cornerBuilder: (_) => const MatrixHeaderCell(
         title: 'DEPARTMENT / EMPLOYEE',
-        detail: 'Rates and daily hours',
+        detail: 'Rates and hours',
         leading: true,
       ),
       rowHeaderBuilder: (context, row) {
@@ -94,16 +106,17 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
         final expanded = _expandedDepartments.contains(department.code);
         return Row(
           children: [
-            Checkbox(
-              key: ValueKey('department-toggle-${department.code}'),
-              value: widget.selectedDepartmentCodes.contains(department.code),
-              onChanged: (selected) => widget.onDepartmentSelectionChanged(
-                department.code,
-                selected ?? false,
+            if (widget.selectable)
+              Checkbox(
+                key: ValueKey('department-toggle-${department.code}'),
+                value: widget.selectedDepartmentCodes.contains(department.code),
+                onChanged: (selected) => widget.onDepartmentSelectionChanged(
+                  department.code,
+                  selected ?? false,
+                ),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              visualDensity: VisualDensity.compact,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
             IconButton(
               key: ValueKey('expand-department-${department.code}'),
               tooltip: expanded ? 'Collapse department' : 'Expand department',
@@ -134,19 +147,17 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
         );
       },
       columnHeaderBuilder: (context, column) {
-        final date = dates[column];
-        final day = dayByDate[_dateKey(date)];
+        final snapshot = columns[column].snapshot;
         return MatrixHeaderCell(
-          title: formatShortDate(date),
-          detail: day == null
+          title: columns[column].title,
+          detail: snapshot == null
               ? 'No time cards\nexported'
-              : '${day.totalHours.toStringAsFixed(1)}h\n${day.employeesWithHours} employees',
-          missing: day == null,
+              : '${snapshot.totalHours.toStringAsFixed(1)}h\n${snapshot.employeesWithHours} employees',
+          missing: snapshot == null,
         );
       },
       cellBuilder: (context, row, column) {
-        final key = _dateKey(dates[column]);
-        final day = dayByDate[key];
+        final day = columns[column].snapshot;
         if (day == null) {
           return const MatrixValueCell(primary: 'N/A', missing: true);
         }
@@ -164,7 +175,7 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
                   ),
           );
         }
-        final entry = entriesByDate[key]?[employee.code];
+        final entry = entriesByColumn[column][employee.code];
         if (entry == null || !entry.hasHours) {
           return const MatrixValueCell(primary: '—');
         }
@@ -457,6 +468,3 @@ class MatrixValueCell extends StatelessWidget {
     );
   }
 }
-
-String _dateKey(DateTime date) =>
-    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
