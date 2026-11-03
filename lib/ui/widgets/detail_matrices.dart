@@ -71,7 +71,7 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
       leadingColumnWidth: 250,
       dataColumnWidth: 120,
       headerHeight: 72,
-      rowHeight: 64,
+      rowHeight: 72,
       cornerBuilder: (_) => const MatrixHeaderCell(
         title: 'DEPARTMENT / EMPLOYEE',
         detail: 'Rates and daily hours',
@@ -156,6 +156,12 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
           final hours = matrixRow.department.hoursOn(day);
           return MatrixValueCell(
             primary: hours == 0 ? '—' : '${hours.toStringAsFixed(1)}h',
+            secondary: hours == 0
+                ? null
+                : _breakdown(
+                    day.payCodes,
+                    matrixRow.department.payCodeHoursOn(day),
+                  ),
           );
         }
         final entry = entriesByDate[key]?[employee.code];
@@ -164,6 +170,7 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
         }
         return MatrixValueCell(
           primary: '${entry.totalHours.toStringAsFixed(1)}h',
+          secondary: _breakdown(day.payCodes, entry.hours),
           emphasized: entry.hours.keys.any(
             (code) => code.toUpperCase().startsWith('OT'),
           ),
@@ -172,6 +179,11 @@ class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
     );
   }
 }
+
+String _breakdown(List<String> payCodes, Map<String, double> hours) => [
+  for (final code in payCodes)
+    if ((hours[code] ?? 0) > 0) '$code ${hours[code]!.toStringAsFixed(1)}',
+].join(' + ');
 
 class _LaborMatrixRow {
   const _LaborMatrixRow.department(this.department) : employee = null;
@@ -424,10 +436,19 @@ class MatrixValueCell extends StatelessWidget {
               ),
             ),
             if (secondary != null) ...[
-              const SizedBox(height: 1),
-              Text(
-                secondary!,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 10),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                child: Divider(height: 1, color: AppTheme.line),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  secondary!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 10),
+                ),
               ),
             ],
           ],

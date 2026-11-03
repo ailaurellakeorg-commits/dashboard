@@ -49,11 +49,20 @@ class LaborDepartment {
   final String name;
   final List<LaborEmployee> employees;
 
-  double hoursOn(TimeTrackingSnapshot day) {
+  double hoursOn(TimeTrackingSnapshot day) =>
+      payCodeHoursOn(day).values.fold<double>(0, (sum, hours) => sum + hours);
+
+  Map<String, double> payCodeHoursOn(TimeTrackingSnapshot day) {
     final codes = {for (final employee in employees) employee.code};
-    return day.entries
-        .where((entry) => codes.contains(entry.employeeCode))
-        .fold<double>(0, (sum, entry) => sum + entry.totalHours);
+    final totals = <String, double>{};
+    for (final entry in day.entries.where(
+      (entry) => codes.contains(entry.employeeCode),
+    )) {
+      entry.hours.forEach(
+        (code, hours) => totals[code] = (totals[code] ?? 0) + hours,
+      );
+    }
+    return totals;
   }
 }
 

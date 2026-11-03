@@ -71,6 +71,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Avery Brooks').last);
     expect(find.text('Hourly · \$30/hr'), findsOneWidget);
+    expect(find.text('RG1 8.0 + OT1 1.5'), findsNWidgets(2));
+    expect(find.text('RG1 4.0'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
