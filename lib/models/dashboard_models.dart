@@ -199,7 +199,99 @@ class TimeTrackingData {
   final List<TimeTrackingSnapshot> periods;
 }
 
+class JobHoursEntry {
+  const JobHoursEntry({
+    required this.jobCode,
+    required this.hours,
+    required this.totalHours,
+  });
+
+  factory JobHoursEntry.fromJson(Map<String, dynamic> json) => JobHoursEntry(
+    jobCode: json['jobCode'] as String,
+    hours: (json['hours'] as Map<String, dynamic>).map(
+      (code, value) => MapEntry(code, (value as num).toDouble()),
+    ),
+    totalHours: (json['totalHours'] as num).toDouble(),
+  );
+
+  final String jobCode;
+  final Map<String, double> hours;
+  final double totalHours;
+}
+
+class JobHoursSnapshot {
+  JobHoursSnapshot({
+    required this.sourceFile,
+    required this.startDate,
+    DateTime? endDate,
+    required this.exportedAt,
+    required this.payCodes,
+    required this.totalsByPayCode,
+    required this.totalHours,
+    required this.entries,
+  }) : endDate = endDate ?? startDate;
+
+  factory JobHoursSnapshot.fromJson(Map<String, dynamic> json) {
+    final totals = json['totals'] as Map<String, dynamic>;
+    return JobHoursSnapshot(
+      sourceFile: json['sourceFile'] as String,
+      startDate: DateTime.parse(
+        (json['reportDate'] ?? json['startDate']) as String,
+      ),
+      endDate: json['endDate'] == null
+          ? null
+          : DateTime.parse(json['endDate'] as String),
+      exportedAt: DateTime.parse(json['exportedAt'] as String),
+      payCodes: (json['payCodes'] as List<dynamic>).cast<String>(),
+      totalsByPayCode: (totals['byPayCode'] as Map<String, dynamic>).map(
+        (code, value) => MapEntry(code, (value as num).toDouble()),
+      ),
+      totalHours: (totals['totalHours'] as num).toDouble(),
+      entries: (json['entries'] as List<dynamic>)
+          .map((entry) => JobHoursEntry.fromJson(entry as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  final String sourceFile;
+  final DateTime startDate;
+  final DateTime endDate;
+  final DateTime exportedAt;
+  final List<String> payCodes;
+  final Map<String, double> totalsByPayCode;
+  final double totalHours;
+  final List<JobHoursEntry> entries;
+
+  DashboardDateRange get range =>
+      DashboardDateRange(start: startDate, end: endDate);
+
+  double hoursForJobCode(String jobCode) => entries
+      .where((entry) => entry.jobCode == jobCode)
+      .fold<double>(0, (sum, entry) => sum + entry.totalHours);
+}
+
+class JobHoursData {
+  const JobHoursData({required this.days, required this.periods});
+
+  factory JobHoursData.fromJson(Map<String, dynamic> json) {
+    List<JobHoursSnapshot> parse(String key) => (json[key] as List<dynamic>)
+        .map((item) => JobHoursSnapshot.fromJson(item as Map<String, dynamic>))
+        .toList();
+    return JobHoursData(days: parse('days'), periods: parse('periods'));
+  }
+
+  final List<JobHoursSnapshot> days;
+  final List<JobHoursSnapshot> periods;
+
+  List<String> get jobCodes => {
+    for (final snapshot in [...days, ...periods])
+      for (final entry in snapshot.entries) entry.jobCode,
+  }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+}
+
 enum LaborViewMode { day, period }
+
+enum JobHoursViewMode { day, period }
 
 class CensusPayer {
   const CensusPayer({

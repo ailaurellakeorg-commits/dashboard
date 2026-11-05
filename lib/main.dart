@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'config/app_theme.dart';
 import 'repositories/census_repository.dart';
+import 'repositories/job_hours_repository.dart';
 import 'repositories/labor_directory_repository.dart';
 import 'repositories/time_tracking_repository.dart';
 import 'ui/screens/dashboard/bloc/dashboard_bloc.dart';
@@ -20,12 +21,14 @@ class LaurelLakeDashboardApp extends StatelessWidget {
     this.laborDirectoryRepository,
     this.timeTrackingRepository,
     this.censusRepository,
+    this.jobHoursRepository,
   });
 
   final DateTime Function()? now;
   final LaborDirectoryRepository? laborDirectoryRepository;
   final TimeTrackingRepository? timeTrackingRepository;
   final CensusRepository? censusRepository;
+  final JobHoursRepository? jobHoursRepository;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -40,9 +43,12 @@ class LaurelLakeDashboardApp extends StatelessWidget {
             timeTrackingRepository ?? const HttpTimeTrackingRepository(),
         child: RepositoryProvider<CensusRepository>(
           create: (_) => censusRepository ?? const HttpCensusRepository(),
-          child: BlocProvider(
-            create: (_) => DashboardBloc(now: now),
-            child: const DashboardScreen(),
+          child: RepositoryProvider<JobHoursRepository>(
+            create: (_) => jobHoursRepository ?? const HttpJobHoursRepository(),
+            child: BlocProvider(
+              create: (_) => DashboardBloc(now: now),
+              child: const DashboardScreen(),
+            ),
           ),
         ),
       ),

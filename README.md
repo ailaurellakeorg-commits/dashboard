@@ -95,7 +95,11 @@ by `Yesterday` from `Time Card Summary (Previous)`. It names the first XML
 `yesterday_YYMMDD_at_YYYYMMDDHHMMSS.xml`. Date codes come from the report's
 displayed range, and timestamps are local export times. It saves both under
 `%USERPROFILE%\Downloads\AttendanceExports` and copies them to
-`C:\DATA\time_tracker`, creating that directory if needed. Set
+`C:\DATA\time_tracker`, creating that directory if needed. It then opens
+`Reporting > Job Hours` and downloads `Previous Period` and `Yesterday` as
+`job_hours_previous_from_YYYYMMDD_to_YYYYMMDD_at_YYYYMMDDHHMMSS.xml` and
+`job_hours_yesterday_YYYYMMDD_at_YYYYMMDDHHMMSS.xml`, moving them directly into
+`C:\DATA\time_tracker`. Set
 `ATTENDANCE_EXPORT_DIR` or pass `--download-dir` to change the download folder;
 set `ATTENDANCE_ARCHIVE_DIR` or pass `--archive-dir` to change the archive
 folder. The temporary browser context is closed after both exports, discarding
@@ -124,6 +128,16 @@ becomes a matrix column, so periods can be compared side by side, with total
 hours over the pay-code breakdown (for example `RG1 20.0 + PTO 3.0`). The daily
 chart is hidden. In per-day mode the date picker lists the available pay
 periods next to the month shortcuts.
+
+### Job Hours in the web app
+
+The `/api/job-hours` endpoint reads the newest
+`job_hours_yesterday_YYYYMMDD_at_<timestamp>.xml` per report day and
+`job_hours_previous_from_YYYYMMDD_to_YYYYMMDD_at_<timestamp>.xml` per period.
+The Job Hours tab has a separate **Per day / Per period** switch. Per day shows
+a daily total-and-Job-Code chart, a Job-Code distribution pie, and a Job-Code by
+day matrix with pay-code breakdowns. Per period supports selecting multiple
+periods to compare in the chart and matrix.
 
 ## Census export automation
 

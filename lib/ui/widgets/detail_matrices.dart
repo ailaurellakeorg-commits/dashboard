@@ -43,6 +43,104 @@ class EmployeeLaborMatrix extends StatefulWidget {
   State<EmployeeLaborMatrix> createState() => _EmployeeLaborMatrixState();
 }
 
+class JobHoursMatrixColumn {
+  const JobHoursMatrixColumn({required this.title, required this.snapshot});
+
+  final String title;
+  final JobHoursSnapshot? snapshot;
+}
+
+class JobHoursMatrix extends StatelessWidget {
+  const JobHoursMatrix({
+    super.key,
+    required this.matrixId,
+    required this.description,
+    required this.columns,
+    required this.jobCodes,
+    required this.selectedJobCodes,
+    required this.onJobCodeSelectionChanged,
+    this.selectable = true,
+    this.dataColumnWidth = 120,
+  });
+
+  final String matrixId;
+  final String description;
+  final List<JobHoursMatrixColumn> columns;
+  final List<String> jobCodes;
+  final Set<String> selectedJobCodes;
+  final void Function(String code, bool selected) onJobCodeSelectionChanged;
+  final bool selectable;
+  final double dataColumnWidth;
+
+  @override
+  Widget build(BuildContext context) => DetailMatrix(
+    matrixId: matrixId,
+    title: 'Job Hours detail',
+    description: '${jobCodes.length} job codes · $description',
+    rowCount: jobCodes.length,
+    columnCount: columns.length,
+    leadingColumnWidth: 250,
+    dataColumnWidth: dataColumnWidth,
+    headerHeight: 72,
+    rowHeight: 72,
+    cornerBuilder: (_) => const MatrixHeaderCell(
+      title: 'JOB CODE',
+      detail: 'Hours by pay code',
+      leading: true,
+    ),
+    rowHeaderBuilder: (context, row) {
+      final code = jobCodes[row];
+      return Row(
+        children: [
+          if (selectable)
+            Checkbox(
+              key: ValueKey('job-code-toggle-$code'),
+              value: selectedJobCodes.contains(code),
+              onChanged: (selected) =>
+                  onJobCodeSelectionChanged(code, selected ?? false),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          Expanded(
+            child: MatrixHeaderCell(
+              title: code,
+              detail: 'Job code',
+              leading: true,
+            ),
+          ),
+        ],
+      );
+    },
+    columnHeaderBuilder: (context, column) {
+      final snapshot = columns[column].snapshot;
+      return MatrixHeaderCell(
+        title: columns[column].title,
+        detail: snapshot == null
+            ? 'No Job Hours\nexported'
+            : '${snapshot.totalHours.toStringAsFixed(1)}h\n${snapshot.entries.length} job codes',
+        missing: snapshot == null,
+      );
+    },
+    cellBuilder: (context, row, column) {
+      final snapshot = columns[column].snapshot;
+      if (snapshot == null) {
+        return const MatrixValueCell(primary: 'N/A', missing: true);
+      }
+      final jobCode = jobCodes[row];
+      final entry = snapshot.entries
+          .where((item) => item.jobCode == jobCode)
+          .firstOrNull;
+      if (entry == null || entry.totalHours <= 0) {
+        return const MatrixValueCell(primary: '\u2014');
+      }
+      return MatrixValueCell(
+        primary: '${entry.totalHours.toStringAsFixed(1)}h',
+        secondary: _breakdown(snapshot.payCodes, entry.hours),
+      );
+    },
+  );
+}
+
 class _EmployeeLaborMatrixState extends State<EmployeeLaborMatrix> {
   final Set<String> _expandedDepartments = {};
 

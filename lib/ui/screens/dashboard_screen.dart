@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../config/app_theme.dart';
 import '../../models/dashboard_models.dart';
 import '../../repositories/census_repository.dart';
+import '../../repositories/job_hours_repository.dart';
 import '../../repositories/labor_directory_repository.dart';
 import '../../repositories/time_tracking_repository.dart';
 import '../../utils/date_formatters.dart';
@@ -11,6 +12,7 @@ import '../widgets/app_card.dart';
 import '../widgets/dashboard_date_range_picker.dart';
 import '../widgets/detail_matrices.dart';
 import '../widgets/distribution_pie.dart';
+import '../widgets/job_hours_tab.dart';
 import '../widgets/trend_chart.dart';
 import 'dashboard/bloc/dashboard_bloc.dart';
 import 'dashboard/bloc/dashboard_event.dart';
@@ -24,10 +26,12 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  // Census and Labor have data sources; Expense does not yet, and Overview is hidden.
+  // Overview and Expense remain hidden until their data sources are connected.
   var _section = 2;
   var _laborViewMode = LaborViewMode.day;
+  var _jobHoursViewMode = JobHoursViewMode.day;
   late Future<_LaborSource> _laborSource;
+  late Future<JobHoursData> _jobHours;
   late Future<CensusData> _census;
   final Set<String> _selectedPayerCodes = {};
   var _censusRangeChosen = false;
@@ -35,13 +39,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final Set<DateTime> _selectedPeriodStarts = {};
   var _periodSelectionInitialized = false;
   final Set<String> _selectedDepartmentCodes = {};
+  List<JobHoursSnapshot> _jobHoursPeriods = const [];
+  final Set<DateTime> _selectedJobHoursPeriodStarts = {};
+  final Set<String> _selectedJobCodes = {};
+  var _jobHoursPeriodSelectionInitialized = false;
 
   @override
   void initState() {
     super.initState();
     _laborSource = _loadLaborSource();
+    _jobHours = _loadJobHours();
     _census = context.read<CensusRepository>().load();
     _defaultCensusRange(_census);
+  }
+
+  Future<JobHoursData> _loadJobHours() async {
+    final data = await context.read<JobHoursRepository>().load();
+    if (mounted) {
+      setState(() {
+        _jobHoursPeriods = data.periods;
+        if (!_jobHoursPeriodSelectionInitialized && data.periods.isNotEmpty) {
+          _selectedJobHoursPeriodStarts.add(data.periods.last.startDate);
+          _jobHoursPeriodSelectionInitialized = true;
+        }
+      });
+    }
+    return data;
   }
 
   /// Opens Census on the whole month of the newest export, until a range is chosen.
@@ -80,11 +103,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     BuildContext context,
     DashboardDateRange selectedRange, {
     required bool forCensus,
+    bool forJobHours = false,
   }) async {
     final bloc = context.read<DashboardBloc>();
-    // Pay-period shortcuts only make sense for Labor.
     final periods = forCensus
         ? <DashboardDateRange>[]
+        : forJobHours
+        ? [for (final period in _jobHoursPeriods) period.range]
         : await _laborSource.then(
             (source) => [
               for (final period in source.timeTracking.periods) period.range,
@@ -128,6 +153,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   range: state.range,
                   censusRange: state.censusRange,
                   laborSource: _laborSource,
+                  jobHours: _jobHours,
                   periods: _periods,
                   selectedPeriodStarts: _selectedPeriodStarts,
                   onPeriodToggled: (start, selected) => setState(() {
@@ -137,15 +163,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       _selectedPeriodStarts.remove(start);
                     }
                   }),
+                  jobHoursPeriods: _jobHoursPeriods,
+                  selectedJobHoursPeriodStarts: _selectedJobHoursPeriodStarts,
+                  onJobHoursPeriodToggled: (start, selected) => setState(() {
+                    if (selected) {
+                      _selectedJobHoursPeriodStarts.add(start);
+                    } else {
+                      _selectedJobHoursPeriodStarts.remove(start);
+                    }
+                  }),
+                  jobHoursViewMode: _jobHoursViewMode,
+                  onJobHoursViewModeChanged: (mode) =>
+                      setState(() => _jobHoursViewMode = mode),
+                  selectedJobCodes: _selectedJobCodes,
+                  onJobCodeSelectionChanged: (code, selected) => setState(() {
+                    if (selected) {
+                      _selectedJobCodes.add(code);
+                    } else {
+                      _selectedJobCodes.remove(code);
+                    }
+                  }),
                   onSelectRange: () => _section == 1
                       ? _selectRange(
                           context,
                           state.censusRange,
                           forCensus: true,
                         )
-                      : _selectRange(context, state.range, forCensus: false),
+                      : _selectRange(
+                          context,
+                          state.range,
+                          forCensus: false,
+                          forJobHours: _section == 3,
+                        ),
                   onRefresh: () => setState(() {
                     _laborSource = _loadLaborSource();
+                    _jobHours = _loadJobHours();
                     _census = context.read<CensusRepository>().load();
                   }),
                   census: _census,
@@ -193,6 +245,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   icon: Icon(Icons.schedule_outlined),
                   label: 'Labor',
                 ),
+                NavigationDestination(
+                  icon: Icon(Icons.work_outline),
+                  label: 'Job Hours',
+                ),
               ],
             )
           : const SizedBox.shrink(),
@@ -210,6 +266,7 @@ class _Sidebar extends StatelessWidget {
     (Icons.grid_view_rounded, 'Overview'),
     (Icons.groups_outlined, 'Census'),
     (Icons.schedule_outlined, 'Labor'),
+    (Icons.work_outline, 'Job Hours'),
   ];
 
   @override
@@ -308,12 +365,20 @@ class _DashboardContent extends StatelessWidget {
     required this.range,
     required this.censusRange,
     required this.laborSource,
+    required this.jobHours,
     required this.census,
     required this.selectedPayerCodes,
     required this.onPayerSelectionChanged,
     required this.periods,
     required this.selectedPeriodStarts,
     required this.onPeriodToggled,
+    required this.jobHoursPeriods,
+    required this.selectedJobHoursPeriodStarts,
+    required this.onJobHoursPeriodToggled,
+    required this.jobHoursViewMode,
+    required this.onJobHoursViewModeChanged,
+    required this.selectedJobCodes,
+    required this.onJobCodeSelectionChanged,
     required this.onSelectRange,
     required this.onRefresh,
     required this.laborViewMode,
@@ -326,12 +391,20 @@ class _DashboardContent extends StatelessWidget {
   final DashboardDateRange range;
   final DashboardDateRange censusRange;
   final Future<_LaborSource> laborSource;
+  final Future<JobHoursData> jobHours;
   final Future<CensusData> census;
   final Set<String> selectedPayerCodes;
   final void Function(String payerCode, bool selected) onPayerSelectionChanged;
   final List<TimeTrackingSnapshot> periods;
   final Set<DateTime> selectedPeriodStarts;
   final void Function(DateTime start, bool selected) onPeriodToggled;
+  final List<JobHoursSnapshot> jobHoursPeriods;
+  final Set<DateTime> selectedJobHoursPeriodStarts;
+  final void Function(DateTime start, bool selected) onJobHoursPeriodToggled;
+  final JobHoursViewMode jobHoursViewMode;
+  final ValueChanged<JobHoursViewMode> onJobHoursViewModeChanged;
+  final Set<String> selectedJobCodes;
+  final void Function(String code, bool selected) onJobCodeSelectionChanged;
   final VoidCallback onSelectRange;
   final VoidCallback onRefresh;
   final LaborViewMode laborViewMode;
@@ -347,7 +420,7 @@ class _DashboardContent extends StatelessWidget {
     ),
     ('Census', 'Occupancy and resident census, shown day by day.'),
     ('Labor', 'Hours worked per day from exported time cards.'),
-    ('Expense', 'Department expense performance against the period budget.'),
+    ('Job Hours', 'Hours by job code, by day or pay period.'),
   ];
 
   @override
@@ -375,6 +448,13 @@ class _DashboardContent extends StatelessWidget {
                           selectedStarts: selectedPeriodStarts,
                           onToggled: onPeriodToggled,
                         )
+                      : section == 3 &&
+                            jobHoursViewMode == JobHoursViewMode.period
+                      ? _JobHoursPeriodSelector(
+                          periods: jobHoursPeriods,
+                          selectedStarts: selectedJobHoursPeriodStarts,
+                          onToggled: onJobHoursPeriodToggled,
+                        )
                       : null,
                   sectionControl: section == 2
                       ? SegmentedButton<LaborViewMode>(
@@ -392,6 +472,23 @@ class _DashboardContent extends StatelessWidget {
                           showSelectedIcon: false,
                           onSelectionChanged: (selection) =>
                               onLaborViewModeChanged(selection.single),
+                        )
+                      : section == 3
+                      ? SegmentedButton<JobHoursViewMode>(
+                          segments: const [
+                            ButtonSegment(
+                              value: JobHoursViewMode.day,
+                              label: Text('Per day'),
+                            ),
+                            ButtonSegment(
+                              value: JobHoursViewMode.period,
+                              label: Text('Per period'),
+                            ),
+                          ],
+                          selected: {jobHoursViewMode},
+                          showSelectedIcon: false,
+                          onSelectionChanged: (selection) =>
+                              onJobHoursViewModeChanged(selection.single),
                         )
                       : null,
                 ),
@@ -413,6 +510,16 @@ class _DashboardContent extends StatelessWidget {
                     range: censusRange,
                     selectedPayerCodes: selectedPayerCodes,
                     onPayerSelectionChanged: onPayerSelectionChanged,
+                  )
+                else if (section == 3)
+                  JobHoursTab(
+                    source: jobHours,
+                    onRetry: onRefresh,
+                    range: range,
+                    viewMode: jobHoursViewMode,
+                    selectedPeriodStarts: selectedJobHoursPeriodStarts,
+                    selectedJobCodes: selectedJobCodes,
+                    onJobCodeSelectionChanged: onJobCodeSelectionChanged,
                   )
                 else
                   const _NoDataCard(),
@@ -555,6 +662,38 @@ class _PeriodSelector extends StatelessWidget {
 
 String _periodLabel(TimeTrackingSnapshot period) =>
     '${formatShortDate(period.reportDate)} – ${formatShortDate(period.endDate)}';
+
+class _JobHoursPeriodSelector extends StatelessWidget {
+  const _JobHoursPeriodSelector({
+    required this.periods,
+    required this.selectedStarts,
+    required this.onToggled,
+  });
+
+  final List<JobHoursSnapshot> periods;
+  final Set<DateTime> selectedStarts;
+  final void Function(DateTime start, bool selected) onToggled;
+
+  @override
+  Widget build(BuildContext context) => periods.isEmpty
+      ? const Text('No Job Hours periods exported')
+      : Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final period in periods)
+              FilterChip(
+                label: Text(_jobHoursPeriodLabel(period)),
+                selected: selectedStarts.contains(period.startDate),
+                onSelected: (selected) => onToggled(period.startDate, selected),
+              ),
+          ],
+        );
+}
+
+String _jobHoursPeriodLabel(JobHoursSnapshot period) =>
+    '${formatShortDate(period.startDate)} – ${formatShortDate(period.endDate)}';
 
 class _CensusTab extends StatelessWidget {
   const _CensusTab({

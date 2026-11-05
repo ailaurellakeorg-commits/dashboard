@@ -14,6 +14,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SPREADSHEET_NS = "{urn:schemas-microsoft-com:office:spreadsheet}"
 YESTERDAY_EXPORT = re.compile(r"^yesterday_(\d{6})_at_(\d{14})\.xml$")
 PERIOD_EXPORT = re.compile(r"^previous_period_from_(\d{6})_to_(\d{6})_at_(\d{14})\.xml$")
+JOB_HOURS_YESTERDAY_EXPORT = re.compile(r"^job_hours_yesterday_(\d{8})_at_(\d{14})\.xml$")
+JOB_HOURS_PERIOD_EXPORT = re.compile(
+    r"^job_hours_previous_from_(\d{8})_to_(\d{8})_at_(\d{14})\.xml$"
+)
 CENSUS_PERIOD = re.compile(r"Ending\s+(?P<month>[A-Za-z]+)\s+(?P<year>\d{4})")
 MONTH_NUMBERS = {
     name: number
@@ -171,6 +175,10 @@ def _iso_date(code):
     return datetime.strptime(code, "%y%m%d").date().isoformat()
 
 
+def _iso_full_date(code):
+    return datetime.strptime(code, "%Y%m%d").date().isoformat()
+
+
 def load_time_tracking(data_dir):
     time_tracker_dir = Path(data_dir) / "time_tracker"
     days = _latest_exports(time_tracker_dir, "yesterday_*_at_*.xml", YESTERDAY_EXPORT)
@@ -190,6 +198,76 @@ def load_time_tracking(data_dir):
             }
             for (start_code, end_code), (stamp, path) in sorted(periods.items())
         ],
+    }
+
+
+def load_job_hours(data_dir):
+    time_tracker_dir = Path(data_dir) / "time_tracker"
+    days = _latest_exports(
+        time_tracker_dir,
+        "job_hours_yesterday_*_at_*.xml",
+        JOB_HOURS_YESTERDAY_EXPORT,
+    )
+    periods = _latest_exports(
+        time_tracker_dir,
+        "job_hours_previous_from_*_at_*.xml",
+        JOB_HOURS_PERIOD_EXPORT,
+    )
+    if not days and not periods:
+        raise FileNotFoundError(f"No Job Hours exports found in {time_tracker_dir}")
+    return {
+        "days": [
+            {**_parse_job_hours(path, stamp), "reportDate": _iso_full_date(day_code)}
+            for (day_code,), (stamp, path) in sorted(days.items())
+        ],
+        "periods": [
+            {
+                **_parse_job_hours(path, stamp),
+                "startDate": _iso_full_date(start_code),
+                "endDate": _iso_full_date(end_code),
+            }
+            for (start_code, end_code), (stamp, path) in sorted(periods.items())
+        ],
+    }
+
+
+def _parse_job_hours(path, exported_stamp):
+    rows = ET.parse(path).getroot().findall(f".//{SPREADSHEET_NS}Table/{SPREADSHEET_NS}Row")
+    if not rows:
+        raise ValueError(f"{path.name} contains no rows")
+
+    header = _spreadsheet_row_values(rows[0])
+    if len(header) < 3 or header[0].lower() != "job code":
+        raise ValueError(f"{path.name} does not look like a Job Hours export")
+    pay_codes = [code.strip() for code in header[1:-1]]
+
+    entries, totals = [], {}
+    for row in rows[1:]:
+        values = _spreadsheet_row_values(row)
+        if not values or not values[0]:
+            continue
+        hours = {}
+        for code, value in zip(pay_codes, values[1:-1]):
+            amount = _hours(value)
+            if amount:
+                hours[code] = amount
+        total_hours = _hours(values[-1]) if len(values) > 1 else None
+        if total_hours is None:
+            total_hours = sum(hours.values())
+
+        if values[0].lower() == "totals":
+            totals = {"byPayCode": hours, "totalHours": total_hours}
+            continue
+        entries.append(
+            {"jobCode": values[0], "hours": hours, "totalHours": total_hours}
+        )
+
+    return {
+        "sourceFile": path.name,
+        "exportedAt": datetime.strptime(exported_stamp, "%Y%m%d%H%M%S").isoformat(),
+        "payCodes": pay_codes,
+        "totals": totals,
+        "entries": entries,
     }
 
 
@@ -287,6 +365,7 @@ def load_census(data_dir):
 API_ROUTES = {
     "/api/labor-directory": load_labor_directory,
     "/api/time-tracking": load_time_tracking,
+    "/api/job-hours": load_job_hours,
     "/api/census": load_census,
 }
 

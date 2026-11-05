@@ -4,11 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laurel_lake_dashboard/main.dart';
 import 'package:laurel_lake_dashboard/models/dashboard_models.dart';
 import 'package:laurel_lake_dashboard/repositories/census_repository.dart';
+import 'package:laurel_lake_dashboard/repositories/job_hours_repository.dart';
 import 'package:laurel_lake_dashboard/repositories/labor_directory_repository.dart';
 import 'package:laurel_lake_dashboard/repositories/time_tracking_repository.dart';
 import 'package:laurel_lake_dashboard/ui/screens/dashboard/bloc/dashboard_bloc.dart';
 import 'package:laurel_lake_dashboard/ui/screens/dashboard/bloc/dashboard_event.dart';
 import 'package:laurel_lake_dashboard/ui/screens/dashboard_screen.dart';
+import 'package:laurel_lake_dashboard/ui/widgets/detail_matrices.dart';
 import 'package:laurel_lake_dashboard/ui/widgets/trend_chart.dart';
 
 void main() {
@@ -18,6 +20,7 @@ void main() {
         now: () => DateTime(2026, 11, 3),
         laborDirectoryRepository: _FakeLaborDirectoryRepository(),
         timeTrackingRepository: _FakeTimeTrackingRepository(),
+        jobHoursRepository: _FakeJobHoursRepository(),
         censusRepository: _FakeCensusRepository(),
       ),
     );
@@ -26,6 +29,10 @@ void main() {
 
   String metric(WidgetTester tester, String label) => tester
       .widget<Text>(find.byKey(ValueKey('labor-metric-value-$label')))
+      .data!;
+
+  String jobHoursMetric(WidgetTester tester, String label) => tester
+      .widget<Text>(find.byKey(ValueKey('job-hours-metric-value-$label')))
       .data!;
 
   testWidgets('labor tab shows time cards for the selected range', (
@@ -193,6 +200,60 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Job Hours tab supports day and pay-period views', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Job Hours').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Job Hours metrics'), findsOneWidget);
+    expect(find.text('Daily Job Hours'), findsOneWidget);
+    expect(jobHoursMetric(tester, 'Total hours'), '26.5');
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('pie-total'))).data,
+      '26.5 h',
+    );
+    expect(find.byType(MultiTrendChart), findsOneWidget);
+    expect(
+      tester.widget<JobHoursMatrix>(find.byType(JobHoursMatrix)).jobCodes,
+      ['Nursing', 'CNA', 'Dietary'],
+    );
+    expect(
+      find.byKey(const ValueKey('job-code-toggle-Nursing')),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('job-code-toggle-Nursing')),
+    );
+    await tester.tap(find.byKey(const ValueKey('job-code-toggle-Nursing')));
+    await tester.pumpAndSettle();
+    final dailyChart = tester.widget<MultiTrendChart>(
+      find.byType(MultiTrendChart),
+    );
+    expect(dailyChart.series.map((series) => series.label), [
+      'Total',
+      'Nursing',
+    ]);
+    expect(find.text('RG1 8.0 + OT1 1.5'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Per period'));
+    await tester.tap(find.text('Per period'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hours by pay period'), findsOneWidget);
+    expect(jobHoursMetric(tester, 'Total hours'), '23.0');
+    expect(find.text('Oct 18 – Oct 31'), findsNWidgets(3));
+    expect(find.byType(MultiTrendChart), findsOneWidget);
+
+    final earlierPeriod = find.widgetWithText(FilterChip, 'Oct 4 – Oct 17');
+    await tester.ensureVisible(earlierPeriod);
+    await tester.tap(earlierPeriod);
+    await tester.pumpAndSettle();
+    expect(jobHoursMetric(tester, 'Total hours'), '63.0');
+    expect(find.text('RG1 20.0 + PTO 3.0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('sections without a data source say so', (tester) async {
     await pumpApp(tester);
 
@@ -292,6 +353,78 @@ class _FakeTimeTrackingRepository implements TimeTrackingRepository {
           ),
         ],
         const {'RG1': 6.5},
+      ),
+    ],
+  );
+}
+
+class _FakeJobHoursRepository implements JobHoursRepository {
+  @override
+  Future<JobHoursData> load() async => JobHoursData(
+    days: [
+      JobHoursSnapshot(
+        sourceFile: 'job_hours_yesterday_20261029_at_20261030000000.xml',
+        startDate: DateTime(2026, 10, 29),
+        exportedAt: DateTime(2026, 10, 30),
+        payCodes: const ['RG1', 'OT1', 'RG2'],
+        totalsByPayCode: const {'RG1': 12, 'OT1': 1.5, 'RG2': 6.5},
+        totalHours: 20,
+        entries: const [
+          JobHoursEntry(
+            jobCode: 'Nursing',
+            hours: {'RG1': 8, 'OT1': 1.5},
+            totalHours: 9.5,
+          ),
+          JobHoursEntry(
+            jobCode: 'CNA',
+            hours: {'RG1': 4, 'RG2': 4.5},
+            totalHours: 8.5,
+          ),
+          JobHoursEntry(jobCode: 'Dietary', hours: {'RG2': 2}, totalHours: 2),
+        ],
+      ),
+      JobHoursSnapshot(
+        sourceFile: 'job_hours_yesterday_20261030_at_20261031000000.xml',
+        startDate: DateTime(2026, 10, 30),
+        exportedAt: DateTime(2026, 10, 31),
+        payCodes: const ['RG1', 'RG2'],
+        totalsByPayCode: const {'RG1': 4, 'RG2': 2.5},
+        totalHours: 6.5,
+        entries: const [
+          JobHoursEntry(jobCode: 'Nursing', hours: {'RG1': 4}, totalHours: 4),
+          JobHoursEntry(jobCode: 'CNA', hours: {'RG2': 2.5}, totalHours: 2.5),
+        ],
+      ),
+    ],
+    periods: [
+      JobHoursSnapshot(
+        sourceFile: 'job_hours_previous_from_20261004_to_20261017.xml',
+        startDate: DateTime(2026, 10, 4),
+        endDate: DateTime(2026, 10, 17),
+        exportedAt: DateTime(2026, 10, 18),
+        payCodes: const ['RG1'],
+        totalsByPayCode: const {'RG1': 40},
+        totalHours: 40,
+        entries: const [
+          JobHoursEntry(jobCode: 'Nursing', hours: {'RG1': 30}, totalHours: 30),
+          JobHoursEntry(jobCode: 'CNA', hours: {'RG1': 10}, totalHours: 10),
+        ],
+      ),
+      JobHoursSnapshot(
+        sourceFile: 'job_hours_previous_from_20261018_to_20261031.xml',
+        startDate: DateTime(2026, 10, 18),
+        endDate: DateTime(2026, 10, 31),
+        exportedAt: DateTime(2026, 11, 1),
+        payCodes: const ['RG1', 'PTO'],
+        totalsByPayCode: const {'RG1': 20, 'PTO': 3},
+        totalHours: 23,
+        entries: const [
+          JobHoursEntry(
+            jobCode: 'Nursing',
+            hours: {'RG1': 20, 'PTO': 3},
+            totalHours: 23,
+          ),
+        ],
       ),
     ],
   );
