@@ -38,26 +38,14 @@ void main() {
     expect(metric(tester, 'Total hours'), '16.0');
     expect(metric(tester, 'Overtime hours'), '1.5');
     expect(find.byType(MultiTrendChart), findsOneWidget);
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('time-entries-summary')))
-          .data,
-      '2 days with time cards · 2 employees · 16.00 h',
-    );
+    expect(find.text('Time entries'), findsNothing);
 
     expect(find.text('Hours by department'), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('pie-total'))).data,
       '16.0 h',
     );
-    final timeGroup = find.byKey(const ValueKey('time-entries-group-53'));
-    await tester.ensureVisible(timeGroup);
-    await tester.tap(timeGroup);
-    await tester.pumpAndSettle();
-    expect(find.text('RG1 12.00 · OT1 1.50'), findsOneWidget);
-    expect(find.text('Not in employee directory'), findsNWidgets(2));
-    await tester.tap(timeGroup);
-    await tester.pumpAndSettle();
+    expect(find.text('Not in employee directory'), findsOneWidget);
 
     final showAllKey = const ValueKey('toggle-all-departments');
     await tester.ensureVisible(find.byKey(showAllKey));
@@ -102,11 +90,6 @@ void main() {
 
     expect(metric(tester, 'Total hours'), '6.5');
     expect(metric(tester, 'Overtime hours'), '0.0');
-    expect(
-      find.text('1 day with time cards · 2 employees · 6.50 h'),
-      findsOneWidget,
-    );
-
     tester
         .element(find.byType(DashboardScreen))
         .read<DashboardBloc>()
@@ -135,12 +118,7 @@ void main() {
 
     expect(metric(tester, 'Total hours'), '23.0');
     expect(find.byType(MultiTrendChart), findsNothing);
-    expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey('time-entries-summary')))
-          .data,
-      '1 pay period with time cards · 1 employees · 23.00 h',
-    );
+    expect(find.text('Time entries'), findsNothing);
     expect(find.text('Oct 18 – Oct 31'), findsNWidgets(2));
     expect(find.byIcon(Icons.calendar_month_outlined), findsNothing);
     await tester.ensureVisible(find.byTooltip('Expand department'));
@@ -171,7 +149,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilterChip, 'Oct 4 – Oct 17'));
     await tester.pumpAndSettle();
     expect(metric(tester, 'Total hours'), '0.0');
-    expect(find.text('Select at least one pay period.'), findsNWidgets(2));
+    expect(find.text('Select at least one pay period.'), findsOneWidget);
   });
 
   testWidgets('census tab shows daily census by payer for the range', (

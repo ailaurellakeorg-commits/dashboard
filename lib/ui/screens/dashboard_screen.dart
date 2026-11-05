@@ -11,7 +11,6 @@ import '../widgets/app_card.dart';
 import '../widgets/dashboard_date_range_picker.dart';
 import '../widgets/detail_matrices.dart';
 import '../widgets/distribution_pie.dart';
-import '../widgets/time_entries_panel.dart';
 import '../widgets/trend_chart.dart';
 import 'dashboard/bloc/dashboard_bloc.dart';
 import 'dashboard/bloc/dashboard_event.dart';
@@ -956,15 +955,6 @@ class _LaborTab extends StatelessWidget {
                 : 'No time cards in the selected range.',
             formatValue: (value) => '${value.toStringAsFixed(1)} h',
             slices: _departmentHours(departments, snapshots),
-          ),
-          const SizedBox(height: 20),
-          TimeEntriesPanel(
-            emptyMessage: byPeriod
-                ? 'Select at least one pay period.'
-                : 'No time cards were exported for ${formatDateRange(range.start, range.end)}.',
-            days: snapshots,
-            departments: departments,
-            unit: byPeriod ? 'pay period' : 'day',
           ),
           const SizedBox(height: 20),
           EmployeeLaborMatrix(

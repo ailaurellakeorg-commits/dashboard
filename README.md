@@ -110,8 +110,8 @@ In the Labor section, the server endpoint `/api/time-tracking` reads
 `yesterday_<YYMMDD>_at_<timestamp>.xml` file for each report day (the
 `previous_*` pay-period files are ignored), and returns all of those days. The
 app shows the days inside the selected date range: metrics, a daily hours chart,
-the **Time entries** panel (employees with hours, grouped by department), and the
-employee-by-day matrix. Days without an export show as missing. Employee codes
+a department-hours pie chart, and the employee-by-day matrix. Days without an
+export show as missing. Employee codes
 missing from `Employees.csv` are listed under "Not in employee directory".
 
 The endpoint also returns `periods`: the newest
