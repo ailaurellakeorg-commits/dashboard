@@ -45,12 +45,17 @@ void main() {
       '2 days with time cards · 2 employees · 16.00 h',
     );
 
+    expect(find.text('Hours by department'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('pie-total'))).data,
+      '16.0 h',
+    );
     final timeGroup = find.byKey(const ValueKey('time-entries-group-53'));
     await tester.ensureVisible(timeGroup);
     await tester.tap(timeGroup);
     await tester.pumpAndSettle();
     expect(find.text('RG1 12.00 · OT1 1.50'), findsOneWidget);
-    expect(find.text('Not in employee directory'), findsOneWidget);
+    expect(find.text('Not in employee directory'), findsNWidgets(2));
     await tester.tap(timeGroup);
     await tester.pumpAndSettle();
 
@@ -116,7 +121,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(metric(tester, 'Total hours'), '0.0');
-    expect(find.text('No time cards in the selected range.'), findsOneWidget);
+    expect(find.text('No time cards in the selected range.'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -166,7 +171,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilterChip, 'Oct 4 – Oct 17'));
     await tester.pumpAndSettle();
     expect(metric(tester, 'Total hours'), '0.0');
-    expect(find.text('Select at least one pay period.'), findsOneWidget);
+    expect(find.text('Select at least one pay period.'), findsNWidgets(2));
   });
 
   testWidgets('census tab shows daily census by payer for the range', (
@@ -184,7 +189,12 @@ void main() {
     expect(metric(tester, 'Latest census'), '41');
     expect(find.text('October 1–31, 2026'), findsOneWidget);
     expect(find.byType(MultiTrendChart), findsOneWidget);
-    expect(find.text('Private Pay'), findsOneWidget);
+    expect(find.text('Private Pay'), findsNWidgets(2));
+    expect(find.text('Payer distribution'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('pie-total'))).data,
+      '806 days',
+    );
 
     final showAll = const ValueKey('toggle-all-payers');
     await tester.ensureVisible(find.byKey(showAll));
@@ -208,13 +218,8 @@ void main() {
   testWidgets('sections without a data source say so', (tester) async {
     await pumpApp(tester);
 
-    await tester.tap(find.text('Overview'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('No data source is connected for this section yet.'),
-      findsOneWidget,
-    );
+    expect(find.text('Overview'), findsNothing);
+    expect(find.text('Expense'), findsNothing);
   });
 }
 

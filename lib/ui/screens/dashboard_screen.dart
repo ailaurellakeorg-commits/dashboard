@@ -10,6 +10,7 @@ import '../../utils/date_formatters.dart';
 import '../widgets/app_card.dart';
 import '../widgets/dashboard_date_range_picker.dart';
 import '../widgets/detail_matrices.dart';
+import '../widgets/distribution_pie.dart';
 import '../widgets/time_entries_panel.dart';
 import '../widgets/trend_chart.dart';
 import 'dashboard/bloc/dashboard_bloc.dart';
@@ -24,7 +25,7 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  // Census and Labor have data sources; Overview and Expense do not yet.
+  // Census and Labor have data sources; Expense does not yet, and Overview is hidden.
   var _section = 2;
   var _laborViewMode = LaborViewMode.day;
   late Future<_LaborSource> _laborSource;
@@ -180,14 +181,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     bottomNavigationBar: LayoutBuilder(
       builder: (context, constraints) => constraints.maxWidth < 900
           ? NavigationBar(
-              selectedIndex: _section,
+              // Section 0 (Overview) is hidden, so indexes are offset by one.
+              selectedIndex: _section - 1,
               onDestinationSelected: (value) =>
-                  setState(() => _section = value),
+                  setState(() => _section = value + 1),
               destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.grid_view_rounded),
-                  label: 'Overview',
-                ),
                 NavigationDestination(
                   icon: Icon(Icons.groups_outlined),
                   label: 'Census',
@@ -195,10 +193,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 NavigationDestination(
                   icon: Icon(Icons.schedule_outlined),
                   label: 'Labor',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.receipt_long_outlined),
-                  label: 'Expense',
                 ),
               ],
             )
@@ -217,7 +211,6 @@ class _Sidebar extends StatelessWidget {
     (Icons.grid_view_rounded, 'Overview'),
     (Icons.groups_outlined, 'Census'),
     (Icons.schedule_outlined, 'Labor'),
-    (Icons.receipt_long_outlined, 'Expense'),
   ];
 
   @override
@@ -249,7 +242,8 @@ class _Sidebar extends StatelessWidget {
             ],
           ),
         ),
-        ..._items.indexed.map((entry) {
+        // Overview (index 0) is hidden until it has a data source.
+        ..._items.indexed.skip(1).map((entry) {
           final (index, item) = entry;
           final active = selected == index;
           return Padding(
@@ -621,6 +615,26 @@ class _CensusTab extends StatelessWidget {
             },
           ),
           const SizedBox(height: 20),
+          DistributionPieCard(
+            title: 'Payer distribution',
+            emptyMessage: 'No census data in the selected range.',
+            formatValue: (value) => '${value.round()} days',
+            slices: [
+              for (final (index, payer) in data.payers.indexed)
+                PieSlice(
+                  label: payer.name,
+                  color: _departmentColor(index),
+                  value: range.dates
+                      .where(data.hasData)
+                      .fold<double>(
+                        0,
+                        (sum, date) =>
+                            sum + (data.payerOn(payer.code, date) ?? 0),
+                      ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
           CensusPayerMatrix(
             range: range,
             data: data,
@@ -935,6 +949,15 @@ class _LaborTab extends StatelessWidget {
             ),
             const SizedBox(height: 20),
           ],
+          DistributionPieCard(
+            title: 'Hours by department',
+            emptyMessage: byPeriod
+                ? 'Select at least one pay period.'
+                : 'No time cards in the selected range.',
+            formatValue: (value) => '${value.toStringAsFixed(1)} h',
+            slices: _departmentHours(departments, snapshots),
+          ),
+          const SizedBox(height: 20),
           TimeEntriesPanel(
             emptyMessage: byPeriod
                 ? 'Select at least one pay period.'
@@ -963,6 +986,41 @@ class _LaborTab extends StatelessWidget {
       );
     },
   );
+}
+
+/// Hours per department, plus a slice for employees missing from the directory.
+List<PieSlice> _departmentHours(
+  List<LaborDepartment> departments,
+  List<TimeTrackingSnapshot> snapshots,
+) {
+  final knownCodes = {
+    for (final department in departments)
+      for (final employee in department.employees) employee.code,
+  };
+  final unassigned = snapshots.fold<double>(
+    0,
+    (sum, snapshot) =>
+        sum +
+        snapshot.entries
+            .where((entry) => !knownCodes.contains(entry.employeeCode))
+            .fold<double>(0, (inner, entry) => inner + entry.totalHours),
+  );
+  return [
+    for (final (index, department) in departments.indexed)
+      PieSlice(
+        label: department.name,
+        color: _departmentColor(index),
+        value: snapshots.fold<double>(
+          0,
+          (sum, snapshot) => sum + department.hoursOn(snapshot),
+        ),
+      ),
+    PieSlice(
+      label: 'Not in employee directory',
+      color: AppTheme.muted,
+      value: unassigned,
+    ),
+  ];
 }
 
 class _LaborMetricsPanel extends StatelessWidget {
