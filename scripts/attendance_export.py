@@ -191,7 +191,7 @@ def _select_period(page, period_name: str) -> tuple[str, str]:
 def _export_period(page, period_name: str, download_dir: Path, archive_dir: Path):
     start_code, end_code = _select_period(page, period_name)
 
-    page.on("dialog", lambda dialog: dialog.accept())
+    page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_download(timeout=DOWNLOAD_TIMEOUT_MS) as pending:
         _click(page, page.get_by_text("Excel", exact=True))
         confirmation = page.get_by_text(
@@ -217,9 +217,54 @@ def _export_period(page, period_name: str, download_dir: Path, archive_dir: Path
     return destination, archive_destination
 
 
+def _export_job_hours_period(
+    page,
+    period_name: str,
+    download_dir: Path,
+    archive_dir: Path,
+) -> Path:
+    start_code, end_code = _select_period(page, period_name)
+
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_download(timeout=DOWNLOAD_TIMEOUT_MS) as pending:
+        _click(page, page.get_by_text("Excel", exact=True))
+        confirmation = page.get_by_text(
+            "File will download momentarily.",
+            exact=False,
+        )
+        try:
+            confirmation.wait_for(state="visible", timeout=2_000)
+            _click(page, page.get_by_text("OK", exact=True))
+        except PlaywrightTimeoutError:
+            pass
+
+    start_date = datetime.strptime(start_code, "%y%m%d").strftime("%Y%m%d")
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    if period_name == "Previous Period":
+        end_date = datetime.strptime(end_code, "%y%m%d").strftime("%Y%m%d")
+        filename = (
+            f"job_hours_previous_from_{start_date}_to_{end_date}_at_"
+            f"{timestamp}.xml"
+        )
+    elif period_name == "Yesterday":
+        if start_code != end_code:
+            raise ValueError("Job Hours Yesterday did not contain a single-day date range.")
+        filename = f"job_hours_yesterday_{start_date}_at_{timestamp}.xml"
+    else:
+        raise ValueError(f"Unsupported Job Hours period: {period_name}")
+
+    download = pending.value
+    downloaded_path = _unique_destination(download_dir, filename)
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    archive_destination = _unique_destination(archive_dir, filename)
+    download.save_as(downloaded_path)
+    shutil.move(str(downloaded_path), str(archive_destination))
+    return archive_destination
+
+
 def export_period_reports(
     *, download_dir: Path, archive_dir: Path, keep_browser_open: bool = True
-) -> list[tuple[Path, Path]]:
+) -> tuple[list[tuple[Path, Path]], Path]:
     download_dir.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as playwright:
@@ -235,17 +280,30 @@ def export_period_reports(
                 _export_period(page, "Previous Period", download_dir, archive_dir),
                 _export_period(page, "Yesterday", download_dir, archive_dir),
             ]
+            _click(page, page.get_by_text("Reporting", exact=True).first)
+            _click(page, page.get_by_text("Job Hours", exact=True).first)
+            job_hours_destinations = [
+                _export_job_hours_period(
+                    page,
+                    period_name,
+                    download_dir,
+                    archive_dir,
+                )
+                for period_name in ("Previous Period", "Yesterday")
+            ]
             if keep_browser_open:
                 for destination, archive_destination in exports:
                     print(f"Downloaded export to: {destination}", flush=True)
                     print(f"Copied export to: {archive_destination}", flush=True)
+                for destination in job_hours_destinations:
+                    print(f"Moved Job Hours export to: {destination}", flush=True)
                 print(
                     "Chromium is staying open for review. Close its window when done; "
                     "the temporary browser session will then be discarded.",
                     flush=True,
                 )
                 page.wait_for_event("close", timeout=0)
-            return exports
+            return exports, job_hours_destinations
         finally:
             context.close()
             browser.close()
@@ -253,7 +311,7 @@ def export_period_reports(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Download the Attendance on Demand previous-period Excel export."
+        description="Download attendance and Job Hours exports from Attendance on Demand."
     )
     parser.add_argument(
         "--download-dir",
@@ -277,19 +335,19 @@ def main() -> int:
     parser.add_argument(
         "--close-when-done",
         action="store_true",
-        help="Close Chromium immediately after both exports instead of waiting for you to close it.",
+        help="Close Chromium immediately after all exports instead of waiting for you to close it.",
     )
     args = parser.parse_args()
 
     try:
-        exports = export_period_reports(
+        exports, job_hours_destinations = export_period_reports(
             download_dir=args.download_dir.expanduser().resolve(),
             archive_dir=args.archive_dir.expanduser().resolve(),
             keep_browser_open=not args.close_when_done,
         )
     except (PlaywrightTimeoutError, FileNotFoundError, RuntimeError, ValueError) as error:
         print(
-            "Could not sign in or complete the previous-period export.",
+            "Could not sign in or complete the attendance and Job Hours exports.",
             file=sys.stderr,
         )
         print(str(error), file=sys.stderr)
@@ -299,6 +357,8 @@ def main() -> int:
         for destination, archive_destination in exports:
             print(f"Downloaded export to: {destination}")
             print(f"Copied export to: {archive_destination}")
+        for destination in job_hours_destinations:
+            print(f"Moved Job Hours export to: {destination}")
     return 0
 
 
