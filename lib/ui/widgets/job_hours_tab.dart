@@ -66,16 +66,7 @@ class JobHoursTab extends StatelessWidget {
           : data.days.where((day) => range.contains(day.startDate)).toList();
       final jobCodes = data.jobCodes;
       final tableJobCodes = [...jobCodes]
-        ..sort((a, b) {
-          double totalFor(String code) => snapshots.fold<double>(
-            0,
-            (sum, snapshot) => sum + snapshot.hoursForJobCode(code),
-          );
-          final byHours = totalFor(b).compareTo(totalFor(a));
-          return byHours != 0
-              ? byHours
-              : a.toLowerCase().compareTo(b.toLowerCase());
-        });
+        ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
       final snapshotsByDay = {for (final day in snapshots) day.startDate: day};
       final columns = byPeriod
           ? [

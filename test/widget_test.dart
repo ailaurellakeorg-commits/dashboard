@@ -208,6 +208,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Job Hours metrics'), findsOneWidget);
+    expect(find.text('Job code'), findsNothing);
     expect(find.text('Daily Job Hours'), findsOneWidget);
     expect(jobHoursMetric(tester, 'Total hours'), '26.5');
     expect(
@@ -217,7 +218,7 @@ void main() {
     expect(find.byType(MultiTrendChart), findsOneWidget);
     expect(
       tester.widget<JobHoursMatrix>(find.byType(JobHoursMatrix)).jobCodes,
-      ['Nursing', 'CNA', 'Dietary'],
+      ['CNA', 'Dietary', 'Nursing'],
     );
     expect(
       find.byKey(const ValueKey('job-code-toggle-Nursing')),

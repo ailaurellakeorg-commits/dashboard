@@ -102,11 +102,7 @@ class JobHoursMatrix extends StatelessWidget {
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           Expanded(
-            child: MatrixHeaderCell(
-              title: code,
-              detail: 'Job code',
-              leading: true,
-            ),
+            child: MatrixHeaderCell(title: code, detail: '', leading: true),
           ),
         ],
       );
@@ -576,19 +572,21 @@ class MatrixHeaderCell extends StatelessWidget {
               height: 1.18,
             ),
           ),
-          const SizedBox(height: 1),
-          Text(
-            detail,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: leading ? TextAlign.start : TextAlign.center,
-            style: TextStyle(
-              color: missing ? AppTheme.red : AppTheme.muted,
-              fontSize: 9.5,
-              fontWeight: FontWeight.w500,
-              height: 1.25,
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: 1),
+            Text(
+              detail,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: leading ? TextAlign.start : TextAlign.center,
+              style: TextStyle(
+                color: missing ? AppTheme.red : AppTheme.muted,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w500,
+                height: 1.25,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     ),
