@@ -5,7 +5,6 @@ import '../../models/dashboard_models.dart';
 import '../../utils/date_formatters.dart';
 import 'app_card.dart';
 import 'detail_matrices.dart';
-import 'distribution_pie.dart';
 import 'trend_chart.dart';
 
 class JobHoursTab extends StatelessWidget {
@@ -104,25 +103,6 @@ class JobHoursTab extends StatelessWidget {
                 onJobCodeSelectionChanged(code, selectAll);
               }
             },
-          ),
-          const SizedBox(height: 20),
-          DistributionPieCard(
-            title: 'Hours by Job Code',
-            emptyMessage: byPeriod
-                ? 'Select at least one pay period.'
-                : 'No Job Hours data in the selected range.',
-            formatValue: (value) => '${value.toStringAsFixed(1)} h',
-            slices: [
-              for (final (index, code) in jobCodes.indexed)
-                PieSlice(
-                  label: code,
-                  color: _jobCodeColor(index),
-                  value: snapshots.fold<double>(
-                    0,
-                    (sum, item) => sum + item.hoursForJobCode(code),
-                  ),
-                ),
-            ],
           ),
           const SizedBox(height: 20),
           if (!byPeriod || snapshots.isNotEmpty)

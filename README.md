@@ -26,7 +26,8 @@ flutter run -d chrome --dart-define=LABOR_API_BASE_URL=http://localhost:8080
 
 ## Host on the local network
 
-Build and install the server task once from PowerShell in the project directory:
+Build the web app, then install the server task from an elevated PowerShell in
+the project directory:
 
 ```powershell
 winget install --id Python.Python.3.13 --exact --scope user
@@ -35,11 +36,12 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\install_lan_server.ps1
 ```
 
-The task uses Python's standard library and starts the static web server when
-your Windows account signs in, independently of VS Code. Other devices on the
-same private network can open `http://<this-machine's-LAN-IP>:8080`. If setup
-reports that Windows Firewall needs administrator permission, run the displayed
-`New-NetFirewallRule` command in an elevated PowerShell once.
+The task uses Python's standard library and starts the server at Windows boot
+as `SYSTEM`, even when no user is signed in. Other devices on the local subnet
+can open `http://<this-machine's-LAN-IP>:8080`. The server has no authentication
+or HTTPS and exposes dashboard data to clients that can reach it; do not expose
+it to the public internet. The task runs code from this project as `SYSTEM`, so
+protect the project and Python installation from untrusted modifications.
 
 To deploy an updated dashboard, rebuild the web bundle:
 

@@ -462,10 +462,10 @@ class DetailMatrix extends StatelessWidget {
               const SizedBox(width: 12),
               const Row(
                 children: [
-                  Icon(Icons.swap_vert, size: 16, color: AppTheme.muted),
+                  Icon(Icons.swap_horiz, size: 16, color: AppTheme.muted),
                   SizedBox(width: 6),
                   Text(
-                    'Scroll vertically · drag sideways for dates',
+                    'Drag sideways for dates',
                     style: TextStyle(fontSize: 12, color: AppTheme.muted),
                   ),
                 ],
@@ -475,7 +475,8 @@ class DetailMatrix extends StatelessWidget {
         ),
         const Divider(height: 1, color: AppTheme.line),
         SizedBox(
-          height: 600,
+          // Full content height, so the page scrolls vertically instead of the table.
+          height: headerHeight + rowCount * rowHeight,
           child: ClipRRect(
             borderRadius: const BorderRadius.vertical(
               bottom: Radius.circular(16),
@@ -484,10 +485,11 @@ class DetailMatrix extends StatelessWidget {
               key: ValueKey(matrixId),
               pinnedRowCount: 1,
               pinnedColumnCount: 1,
-              // Lock each gesture to its initially dominant axis. Vertical is
-              // the primary reading direction; horizontal movement therefore
-              // requires an intentional sideways gesture instead of drifting
-              // during normal scrolling.
+              verticalDetails: const ScrollableDetails.vertical(
+                physics: NeverScrollableScrollPhysics(),
+              ),
+              // Only horizontal movement stays inside the table; lock it to the
+              // dominant axis so it needs an intentional sideways gesture.
               diagonalDragBehavior: DiagonalDragBehavior.none,
               rowCount: rowCount + 1,
               columnCount: columnCount + 1,

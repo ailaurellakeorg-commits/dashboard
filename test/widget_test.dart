@@ -211,10 +211,8 @@ void main() {
     expect(find.text('Job code'), findsNothing);
     expect(find.text('Daily Job Hours'), findsOneWidget);
     expect(jobHoursMetric(tester, 'Total hours'), '26.5');
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('pie-total'))).data,
-      '26.5 h',
-    );
+    expect(find.text('Hours by Job Code'), findsNothing);
+    expect(find.byKey(const ValueKey('pie-total')), findsNothing);
     expect(find.byType(MultiTrendChart), findsOneWidget);
     expect(
       tester.widget<JobHoursMatrix>(find.byType(JobHoursMatrix)).jobCodes,
