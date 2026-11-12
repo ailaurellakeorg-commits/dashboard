@@ -84,7 +84,8 @@ python scripts/attendance_export.py
 
 After both exports complete, the visible Chromium window stays open so you can
 review the Yesterday report. Close that window when done; the temporary browser
-session is then discarded. Pass `--close-when-done` to close automatically.
+session is then discarded. Pass `--close-when-done` to close automatically, or
+`--headless` to run without a window and close automatically.
 
 Put the portal credentials in `scripts/time_tracker_credentials.txt` using
 `login=...` and `password=...` lines. That file is ignored by Git and is read
@@ -155,7 +156,8 @@ sign-in, opens `ADMIN > Reports > Detailed Census`, checks only
 reads the report tab into JSON. It pauses three seconds after every click. The
 file is named `YYYYMMDDHHMMSS.json` and saved to `C:\DATA\census` (creating the
 folder if needed); set `CENSUS_OUTPUT_DIR` or pass `--output-dir` to change it,
-and pass `--keep-open` to leave Chromium open after saving.
+pass `--keep-open` to leave Chromium open after saving, or pass `--headless` to
+run without a window. `--keep-open` and `--headless` cannot be combined.
 
 ### Census in the web app
 
@@ -178,7 +180,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 This registers one Windows Scheduled Task that runs `scripts/run_exports.py`
 every 6 hours. The runner executes the attendance export and then the census
-export, one after the other. A failure or timeout in one does not stop the
+export, one after the other, both in headless mode. A failure or timeout in one does not stop the
 other, and the task reports failure if either failed. The task runs only while
 you are signed in to Windows, skips a start if the previous run is still going,
 and stops a run after an hour. Re-running the installer replaces the task.

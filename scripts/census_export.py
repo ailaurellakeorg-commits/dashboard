@@ -263,9 +263,9 @@ def _save(document: dict, output_dir: Path, extracted_at: datetime) -> Path:
     return target
 
 
-def export_census(*, output_dir: Path, keep_browser_open: bool) -> Path:
+def export_census(*, output_dir: Path, keep_browser_open: bool, headless: bool = False) -> Path:
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=False)
+        browser = playwright.chromium.launch(headless=headless)
         context = browser.new_context()
         try:
             page = context.new_page()
@@ -305,12 +305,20 @@ def main() -> int:
         action="store_true",
         help="Leave Chromium open after saving until you close it.",
     )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run Chromium without a window.",
+    )
     args = parser.parse_args()
+    if args.headless and args.keep_open:
+        parser.error("--headless cannot be combined with --keep-open")
 
     try:
         target = export_census(
             output_dir=args.output_dir.expanduser().resolve(),
             keep_browser_open=args.keep_open,
+            headless=args.headless,
         )
     except (PlaywrightTimeoutError, FileNotFoundError, RuntimeError, ValueError, OSError) as error:
         print("Could not complete the census export.", file=sys.stderr)

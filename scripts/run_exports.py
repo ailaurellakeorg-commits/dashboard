@@ -7,8 +7,8 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parent
 # Run one after the other so only one browser touches the network at a time.
 EXPORTS = [
-    ("attendance", "attendance_export.py", ["--close-when-done"]),
-    ("census", "census_export.py", []),
+    ("attendance", "attendance_export.py", ["--headless"]),
+    ("census", "census_export.py", ["--headless"]),
 ]
 PER_EXPORT_TIMEOUT_SECONDS = 20 * 60
 

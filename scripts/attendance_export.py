@@ -263,12 +263,13 @@ def _export_job_hours_period(
 
 
 def export_period_reports(
-    *, download_dir: Path, archive_dir: Path, keep_browser_open: bool = True
+    *, download_dir: Path, archive_dir: Path, keep_browser_open: bool = True,
+    headless: bool = False,
 ) -> tuple[list[tuple[Path, Path]], Path]:
     download_dir.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=False)
+        browser = playwright.chromium.launch(headless=headless)
         context = browser.new_context(accept_downloads=True)
         try:
             page = context.new_page()
@@ -337,13 +338,19 @@ def main() -> int:
         action="store_true",
         help="Close Chromium immediately after all exports instead of waiting for you to close it.",
     )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run Chromium without a window and close it after exporting.",
+    )
     args = parser.parse_args()
 
     try:
         exports, job_hours_destinations = export_period_reports(
             download_dir=args.download_dir.expanduser().resolve(),
             archive_dir=args.archive_dir.expanduser().resolve(),
-            keep_browser_open=not args.close_when_done,
+            keep_browser_open=not (args.close_when_done or args.headless),
+            headless=args.headless,
         )
     except (PlaywrightTimeoutError, FileNotFoundError, RuntimeError, ValueError) as error:
         print(
@@ -353,7 +360,7 @@ def main() -> int:
         print(str(error), file=sys.stderr)
         return 1
 
-    if args.close_when_done:
+    if args.close_when_done or args.headless:
         for destination, archive_destination in exports:
             print(f"Downloaded export to: {destination}")
             print(f"Copied export to: {archive_destination}")
