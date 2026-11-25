@@ -173,6 +173,9 @@ after the export date, show as missing.
 
 ## Scheduled exports
 
+Run the installer from an elevated PowerShell using the Windows account that
+installed Playwright:
+
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\install_exports_task.ps1
@@ -180,10 +183,17 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 This registers one Windows Scheduled Task that runs `scripts/run_exports.py`
 every 6 hours. The runner executes the attendance export and then the census
-export, one after the other, both in headless mode. A failure or timeout in one does not stop the
-other, and the task reports failure if either failed. The task runs only while
-you are signed in to Windows, skips a start if the previous run is still going,
-and stops a run after an hour. Re-running the installer replaces the task.
+export, one after the other, both in headless mode. A failure or timeout in one
+does not stop the other, and the task reports failure if either failed. The
+installer starts an export immediately; subsequent runs use the `SYSTEM`
+account and do not require a signed-in user. It captures the current user's
+Playwright browser directory and attendance download directory for the task.
+The machine must be running, and the task skips a start if the previous run is
+still going and stops a run after an hour. Re-running the installer replaces
+the task. The attendance export only retrieves Yesterday and Previous Period;
+missed daily reports are not automatically backfilled. Because the task runs
+project code as `SYSTEM`, protect the project, Python installation, and browser
+files from untrusted modifications.
 
 ## Project structure
 
