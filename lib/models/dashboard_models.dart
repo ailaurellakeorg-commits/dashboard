@@ -406,6 +406,93 @@ class CensusData {
   }
 }
 
+class FacilityCensusData {
+  const FacilityCensusData({required this.asOfDate, required this.facilities});
+
+  factory FacilityCensusData.fromJson(Map<String, dynamic> json) =>
+      FacilityCensusData(
+        asOfDate: DateTime.parse(json['asOfDate'] as String),
+        facilities: [
+          for (final facility in json['facilities'] as List<dynamic>)
+            FacilityCensus.fromJson(facility as Map<String, dynamic>),
+        ],
+      );
+
+  final DateTime asOfDate;
+  final List<FacilityCensus> facilities;
+
+  bool hasData(DateTime date) =>
+      !DateTime(date.year, date.month, date.day).isAfter(asOfDate);
+
+  int? occupiedUnits(FacilityCensus facility, DateTime date) => hasData(date)
+      ? facility.units.where((unit) => unit.staysOn(date).isNotEmpty).length
+      : null;
+}
+
+class FacilityCensus {
+  const FacilityCensus({required this.type, required this.units});
+
+  factory FacilityCensus.fromJson(Map<String, dynamic> json) => FacilityCensus(
+    type: json['type'] as String,
+    units: [
+      for (final unit in json['units'] as List<dynamic>)
+        FacilityCensusUnit.fromJson(unit as Map<String, dynamic>),
+    ],
+  );
+
+  final String type;
+  final List<FacilityCensusUnit> units;
+}
+
+class FacilityCensusUnit {
+  const FacilityCensusUnit({required this.number, required this.stays});
+
+  factory FacilityCensusUnit.fromJson(Map<String, dynamic> json) =>
+      FacilityCensusUnit(
+        number: json['number'] as String,
+        stays: [
+          for (final stay in json['stays'] as List<dynamic>)
+            FacilityCensusStay.fromJson(stay as Map<String, dynamic>),
+        ],
+      );
+
+  final String number;
+  final List<FacilityCensusStay> stays;
+
+  List<FacilityCensusStay> staysOn(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    return stays.where((stay) => stay.occupies(day)).toList();
+  }
+}
+
+class FacilityCensusStay {
+  const FacilityCensusStay({
+    required this.admissionDate,
+    required this.dischargeDate,
+    required this.levelOfCare,
+    required this.payerType,
+  });
+
+  factory FacilityCensusStay.fromJson(Map<String, dynamic> json) =>
+      FacilityCensusStay(
+        admissionDate: DateTime.parse(json['admissionDate'] as String),
+        dischargeDate: json['dischargeDate'] == null
+            ? null
+            : DateTime.parse(json['dischargeDate'] as String),
+        levelOfCare: json['levelOfCare'] as String,
+        payerType: json['payerType'] as String,
+      );
+
+  final DateTime admissionDate;
+  final DateTime? dischargeDate;
+  final String levelOfCare;
+  final String payerType;
+
+  bool occupies(DateTime day) =>
+      !day.isBefore(admissionDate) &&
+      (dischargeDate == null || day.isBefore(dischargeDate!));
+}
+
 class TrendPoint {
   const TrendPoint(this.label, this.value);
 

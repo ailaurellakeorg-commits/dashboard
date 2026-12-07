@@ -14,14 +14,17 @@ import 'package:laurel_lake_dashboard/ui/widgets/detail_matrices.dart';
 import 'package:laurel_lake_dashboard/ui/widgets/trend_chart.dart';
 
 void main() {
-  Future<void> pumpApp(WidgetTester tester) async {
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    bool failFacilities = false,
+  }) async {
     await tester.pumpWidget(
       LaurelLakeDashboardApp(
         now: () => DateTime(2026, 11, 3),
         laborDirectoryRepository: _FakeLaborDirectoryRepository(),
         timeTrackingRepository: _FakeTimeTrackingRepository(),
         jobHoursRepository: _FakeJobHoursRepository(),
-        censusRepository: _FakeCensusRepository(),
+        censusRepository: _FakeCensusRepository(failFacilities: failFacilities),
       ),
     );
     await tester.pumpAndSettle();
@@ -253,6 +256,142 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'facility census tables start collapsed and control chart series',
+    (tester) async {
+      await pumpApp(tester);
+      await tester.tap(find.text('Census'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('AL census'), findsOneWidget);
+      expect(find.text('IL census'), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey(
+            'facility-AL-2026-10-01T00:00:00.000-2026-10-31T00:00:00.000',
+          ),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey(
+            'facility-IL-2026-10-01T00:00:00.000-2026-10-31T00:00:00.000',
+          ),
+        ),
+        findsNothing,
+      );
+
+      final alSelection = find.byKey(const ValueKey('facility-toggle-AL'));
+      await tester.ensureVisible(alSelection);
+      await tester.tap(alSelection);
+      await tester.pumpAndSettle();
+      var chart = tester.widget<MultiTrendChart>(find.byType(MultiTrendChart));
+      final alSeries = chart.series.singleWhere(
+        (series) => series.label == 'AL occupied units',
+      );
+      expect(alSeries.points[29].value, 1);
+      expect(alSeries.points[30].value, isNull);
+
+      final expandAl = find.byKey(const ValueKey('facility-expand-AL'));
+      await tester.ensureVisible(expandAl);
+      await tester.tap(expandAl);
+      await tester.pumpAndSettle();
+      expect(find.text('101'), findsOneWidget);
+      expect(find.text('L1 + L2'), findsWidgets);
+      expect(find.text('PRIV'), findsWidgets);
+      expect(find.text('N/A'), findsWidgets);
+
+      await tester.ensureVisible(expandAl);
+      await tester.tap(expandAl);
+      await tester.pumpAndSettle();
+      expect(find.text('101'), findsNothing);
+      final ilSelection = find.byKey(const ValueKey('facility-toggle-IL'));
+      await tester.ensureVisible(ilSelection);
+      await tester.tap(ilSelection);
+      await tester.pumpAndSettle();
+      chart = tester.widget<MultiTrendChart>(find.byType(MultiTrendChart));
+      expect(
+        chart.series.map((series) => series.label),
+        containsAll(['AL occupied units', 'IL occupied units']),
+      );
+      await tester.ensureVisible(alSelection);
+      await tester.tap(alSelection);
+      await tester.pumpAndSettle();
+      chart = tester.widget<MultiTrendChart>(find.byType(MultiTrendChart));
+      expect(
+        chart.series.map((series) => series.label),
+        isNot(contains('AL occupied units')),
+      );
+      expect(
+        chart.series.map((series) => series.label),
+        contains('IL occupied units'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('facility census failure leaves existing census available', (
+    tester,
+  ) async {
+    await pumpApp(tester, failFacilities: true);
+    await tester.tap(find.text('Census'));
+    await tester.pumpAndSettle();
+    expect(find.text('Census metrics'), findsOneWidget);
+    expect(find.text('Could not load AL and IL census data.'), findsOneWidget);
+    expect(find.byType(MultiTrendChart), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('facility census controls fit a narrow screen', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final data = await _FakeCensusRepository().loadFacilities();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: FacilityCensusMatrix(
+              range: DashboardDateRange(
+                start: DateTime(2026, 10, 1),
+                end: DateTime(2026, 10, 31),
+              ),
+              data: data,
+              facility: data.facilities.first,
+              selected: false,
+              onSelectionChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final expand = find.byKey(const ValueKey('facility-expand-AL'));
+    await tester.ensureVisible(expand);
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('census page fits a narrow screen', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Census'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpAndSettle();
+    final expand = find.byKey(const ValueKey('facility-expand-AL'));
+    await tester.ensureVisible(expand);
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('sections without a data source say so', (tester) async {
     await pumpApp(tester);
 
@@ -430,6 +569,58 @@ class _FakeJobHoursRepository implements JobHoursRepository {
 }
 
 class _FakeCensusRepository implements CensusRepository {
+  _FakeCensusRepository({this.failFacilities = false});
+
+  final bool failFacilities;
+
+  @override
+  Future<FacilityCensusData> loadFacilities() async {
+    if (failFacilities) throw StateError('Missing facility census');
+    return FacilityCensusData(
+      asOfDate: DateTime(2026, 10, 30),
+      facilities: [
+        FacilityCensus(
+          type: 'AL',
+          units: [
+            FacilityCensusUnit(
+              number: '101',
+              stays: [
+                FacilityCensusStay(
+                  admissionDate: DateTime(2026, 10, 1),
+                  dischargeDate: null,
+                  levelOfCare: 'L1',
+                  payerType: 'PRIV',
+                ),
+                FacilityCensusStay(
+                  admissionDate: DateTime(2026, 10, 1),
+                  dischargeDate: null,
+                  levelOfCare: 'L2',
+                  payerType: 'PRIV',
+                ),
+              ],
+            ),
+          ],
+        ),
+        FacilityCensus(
+          type: 'IL',
+          units: [
+            FacilityCensusUnit(
+              number: '201',
+              stays: [
+                FacilityCensusStay(
+                  admissionDate: DateTime(2026, 10, 1),
+                  dischargeDate: null,
+                  levelOfCare: 'IL1',
+                  payerType: 'PRIV',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Future<CensusData> load() async {
     final days = List.generate(31, (index) => index + 1);

@@ -300,6 +300,116 @@ class _LaborMatrixRow {
   final LaborEmployee? employee;
 }
 
+class FacilityCensusMatrix extends StatefulWidget {
+  const FacilityCensusMatrix({
+    super.key,
+    required this.range,
+    required this.data,
+    required this.facility,
+    required this.selected,
+    required this.onSelectionChanged,
+  });
+
+  final DashboardDateRange range;
+  final FacilityCensusData data;
+  final FacilityCensus facility;
+  final bool selected;
+  final ValueChanged<bool> onSelectionChanged;
+
+  @override
+  State<FacilityCensusMatrix> createState() => _FacilityCensusMatrixState();
+}
+
+class _FacilityCensusMatrixState extends State<FacilityCensusMatrix> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final dates = widget.range.dates.reversed.toList();
+    final facility = widget.facility;
+    return DetailMatrix(
+      matrixId:
+          'facility-${facility.type}-${widget.range.start.toIso8601String()}-${widget.range.end.toIso8601String()}',
+      title: '${facility.type} census',
+      description:
+          '${facility.units.length} recorded units · occupied units per day',
+      expanded: _expanded,
+      headerLeading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Checkbox(
+            key: ValueKey('facility-toggle-${facility.type}'),
+            value: widget.selected,
+            onChanged: (value) => widget.onSelectionChanged(value ?? false),
+            visualDensity: VisualDensity.compact,
+          ),
+          IconButton(
+            key: ValueKey('facility-expand-${facility.type}'),
+            tooltip: _expanded
+                ? 'Collapse ${facility.type} census'
+                : 'Expand ${facility.type} census',
+            onPressed: () => setState(() => _expanded = !_expanded),
+            icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+          ),
+        ],
+      ),
+      rowCount: facility.units.length,
+      columnCount: dates.length,
+      leadingColumnWidth: 250,
+      dataColumnWidth: 130,
+      headerHeight: 72,
+      rowHeight: 72,
+      cornerBuilder: (_) => const MatrixHeaderCell(
+        title: 'UNIT',
+        detail: 'Level of care / payer',
+        leading: true,
+      ),
+      rowHeaderBuilder: (context, row) => MatrixHeaderCell(
+        title: facility.units[row].number,
+        detail: '',
+        leading: true,
+      ),
+      columnHeaderBuilder: (context, column) {
+        final date = dates[column];
+        final total = widget.data.occupiedUnits(facility, date);
+        return MatrixHeaderCell(
+          title: formatShortDate(date),
+          detail: total == null
+              ? 'No data\nreported'
+              : '$total occupied\nunits',
+          missing: total == null,
+        );
+      },
+      cellBuilder: (context, row, column) {
+        final date = dates[column];
+        if (!widget.data.hasData(date)) {
+          return const MatrixValueCell(primary: 'N/A', missing: true);
+        }
+        final stays = facility.units[row].staysOn(date);
+        if (stays.isEmpty) return const MatrixValueCell(primary: '\u2014');
+        final care = stays
+            .map(
+              (stay) => stay.levelOfCare.isEmpty ? 'Unknown' : stay.levelOfCare,
+            )
+            .toSet()
+            .join(' + ');
+        final payers = stays
+            .map((stay) => stay.payerType.isEmpty ? 'Unknown' : stay.payerType)
+            .toSet()
+            .join(' + ');
+        return Tooltip(
+          message: '$care / $payers',
+          child: MatrixValueCell(
+            primary: care,
+            secondary: payers,
+            emphasized: true,
+          ),
+        );
+      },
+    );
+  }
+}
+
 class CensusPayerMatrix extends StatelessWidget {
   const CensusPayerMatrix({
     super.key,
@@ -420,6 +530,8 @@ class DetailMatrix extends StatelessWidget {
     required this.rowHeaderBuilder,
     required this.columnHeaderBuilder,
     required this.cellBuilder,
+    this.headerLeading,
+    this.expanded = true,
   });
 
   final String matrixId;
@@ -435,6 +547,8 @@ class DetailMatrix extends StatelessWidget {
   final MatrixIndexedBuilder rowHeaderBuilder;
   final MatrixIndexedBuilder columnHeaderBuilder;
   final MatrixCellBuilder cellBuilder;
+  final Widget? headerLeading;
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) => AppCard(
@@ -444,94 +558,104 @@ class DetailMatrix extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 11),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 4),
-                    Text(
-                      description,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ],
+          child: LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                ?headerLeading,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        description,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              const Row(
-                children: [
-                  Icon(Icons.swap_horiz, size: 16, color: AppTheme.muted),
-                  SizedBox(width: 6),
-                  Text(
-                    'Drag sideways for dates',
-                    style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                if (expanded && constraints.maxWidth >= 500) ...[
+                  const SizedBox(width: 12),
+                  const Row(
+                    children: [
+                      Icon(Icons.swap_horiz, size: 16, color: AppTheme.muted),
+                      SizedBox(width: 6),
+                      Text(
+                        'Drag sideways for dates',
+                        style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-        const Divider(height: 1, color: AppTheme.line),
-        SizedBox(
-          // Full content height, so the page scrolls vertically instead of the table.
-          height: headerHeight + rowCount * rowHeight,
-          child: ClipRRect(
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(16),
-            ),
-            child: TableView.builder(
-              key: ValueKey(matrixId),
-              pinnedRowCount: 1,
-              pinnedColumnCount: 1,
-              verticalDetails: const ScrollableDetails.vertical(
-                physics: NeverScrollableScrollPhysics(),
+        if (expanded) ...[
+          const Divider(height: 1, color: AppTheme.line),
+          SizedBox(
+            // Full content height, so the page scrolls vertically instead of the table.
+            height: headerHeight + rowCount * rowHeight,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(16),
               ),
-              // Only horizontal movement stays inside the table; lock it to the
-              // dominant axis so it needs an intentional sideways gesture.
-              diagonalDragBehavior: DiagonalDragBehavior.none,
-              rowCount: rowCount + 1,
-              columnCount: columnCount + 1,
-              rowBuilder: (row) => TableSpan(
-                extent: FixedTableSpanExtent(
-                  row == 0 ? headerHeight : rowHeight,
+              child: TableView.builder(
+                key: ValueKey(matrixId),
+                pinnedRowCount: 1,
+                pinnedColumnCount: 1,
+                verticalDetails: const ScrollableDetails.vertical(
+                  physics: NeverScrollableScrollPhysics(),
                 ),
-              ),
-              columnBuilder: (column) => TableSpan(
-                extent: FixedTableSpanExtent(
-                  column == 0 ? leadingColumnWidth : dataColumnWidth,
-                ),
-              ),
-              cellBuilder: (context, vicinity) {
-                final row = vicinity.row;
-                final column = vicinity.column;
-                final child = switch ((row, column)) {
-                  (0, 0) => cornerBuilder(context),
-                  (0, _) => columnHeaderBuilder(context, column - 1),
-                  (_, 0) => rowHeaderBuilder(context, row - 1),
-                  _ => cellBuilder(context, row - 1, column - 1),
-                };
-                return TableViewCell(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: row == 0
-                          ? AppTheme.mint
-                          : column == 0
-                          ? AppTheme.canvas
-                          : Colors.white,
-                      border: const Border(
-                        right: BorderSide(color: AppTheme.line),
-                        bottom: BorderSide(color: AppTheme.line),
-                      ),
-                    ),
-                    child: child,
+                // Only horizontal movement stays inside the table; lock it to the
+                // dominant axis so it needs an intentional sideways gesture.
+                diagonalDragBehavior: DiagonalDragBehavior.none,
+                rowCount: rowCount + 1,
+                columnCount: columnCount + 1,
+                rowBuilder: (row) => TableSpan(
+                  extent: FixedTableSpanExtent(
+                    row == 0 ? headerHeight : rowHeight,
                   ),
-                );
-              },
+                ),
+                columnBuilder: (column) => TableSpan(
+                  extent: FixedTableSpanExtent(
+                    column == 0 ? leadingColumnWidth : dataColumnWidth,
+                  ),
+                ),
+                cellBuilder: (context, vicinity) {
+                  final row = vicinity.row;
+                  final column = vicinity.column;
+                  final child = switch ((row, column)) {
+                    (0, 0) => cornerBuilder(context),
+                    (0, _) => columnHeaderBuilder(context, column - 1),
+                    (_, 0) => rowHeaderBuilder(context, row - 1),
+                    _ => cellBuilder(context, row - 1, column - 1),
+                  };
+                  return TableViewCell(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: row == 0
+                            ? AppTheme.mint
+                            : column == 0
+                            ? AppTheme.canvas
+                            : Colors.white,
+                        border: const Border(
+                          right: BorderSide(color: AppTheme.line),
+                          bottom: BorderSide(color: AppTheme.line),
+                        ),
+                      ),
+                      child: child,
+                    ),
+                  );
+                },
+              ),
             ),
           ),
-        ),
+        ],
       ],
     ),
   );
@@ -634,6 +758,9 @@ class MatrixValueCell extends StatelessWidget {
           children: [
             Text(
               primary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: color,
                 fontSize: 12,

@@ -82,41 +82,50 @@ class MultiTrendChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final points = series.isEmpty ? const <TrendPoint>[] : series.first.points;
-    final labelCount = points.length < 7 ? points.length : 7;
-    final labels = labelCount == 0
-        ? const <TrendPoint>[]
-        : labelCount == 1
-        ? [points.first]
-        : List.generate(
-            labelCount,
-            (index) =>
-                points[((points.length - 1) * index / (labelCount - 1))
-                    .round()],
-          );
-
-    return SizedBox(
-      height: 240,
-      child: CustomPaint(
-        painter: _MultiTrendPainter(
-          series: series,
-          axisFormat: axisFormat,
-          startAtZero: startAtZero,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.only(top: 208, left: 52),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final point in labels)
-                Text(
-                  point.label,
-                  style: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: AppTheme.muted),
-                ),
-            ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxLabels = ((constraints.maxWidth - 52) / 75).floor().clamp(
+          1,
+          7,
+        );
+        final labelCount = points.length < maxLabels
+            ? points.length
+            : maxLabels;
+        final labels = labelCount == 0
+            ? const <TrendPoint>[]
+            : labelCount == 1
+            ? [points.first]
+            : List.generate(
+                labelCount,
+                (index) =>
+                    points[((points.length - 1) * index / (labelCount - 1))
+                        .round()],
+              );
+        return SizedBox(
+          height: 240,
+          child: CustomPaint(
+            painter: _MultiTrendPainter(
+              series: series,
+              axisFormat: axisFormat,
+              startAtZero: startAtZero,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 208, left: 52),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final point in labels)
+                    Text(
+                      point.label,
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: AppTheme.muted),
+                    ),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

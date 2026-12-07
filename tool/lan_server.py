@@ -362,11 +362,54 @@ def load_census(data_dir):
     return {"months": months}
 
 
+def load_facility_census(data_dir):
+    path = Path(data_dir) / "ExpAdmitBase.csv"
+    rows = _read_csv(
+        path,
+        ("Facility_Type", "Unit_Number", "AdmissionDate", "DischargeDate", "Level_of_Care", "Payor_Type"),
+    )
+    facilities = {"AL": {}, "IL": {}}
+    for row in rows:
+        facility = row["Facility_Type"].upper()
+        unit = row["Unit_Number"]
+        if facility not in facilities or not unit or not row["AdmissionDate"]:
+            continue
+        admission = datetime.strptime(row["AdmissionDate"], "%m/%d/%Y").date()
+        discharge = (
+            datetime.strptime(row["DischargeDate"], "%m/%d/%Y").date()
+            if row["DischargeDate"] else None
+        )
+        if discharge is not None and discharge < admission:
+            raise ValueError(f"Discharge precedes admission for {facility} unit {unit}")
+        facilities[facility].setdefault(unit, []).append(
+            {
+                "admissionDate": admission.isoformat(),
+                "dischargeDate": discharge.isoformat() if discharge else None,
+                "levelOfCare": row["Level_of_Care"],
+                "payerType": row["Payor_Type"],
+            }
+        )
+    return {
+        "asOfDate": datetime.fromtimestamp(path.stat().st_ctime).date().isoformat(),
+        "facilities": [
+            {
+                "type": facility,
+                "units": [
+                    {"number": unit, "stays": stays}
+                    for unit, stays in sorted(units.items())
+                ],
+            }
+            for facility, units in facilities.items()
+        ],
+    }
+
+
 API_ROUTES = {
     "/api/labor-directory": load_labor_directory,
     "/api/time-tracking": load_time_tracking,
     "/api/job-hours": load_job_hours,
     "/api/census": load_census,
+    "/api/facility-census": load_facility_census,
 }
 
 

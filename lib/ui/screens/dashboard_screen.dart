@@ -695,7 +695,7 @@ class _JobHoursPeriodSelector extends StatelessWidget {
 String _jobHoursPeriodLabel(JobHoursSnapshot period) =>
     '${formatShortDate(period.startDate)} – ${formatShortDate(period.endDate)}';
 
-class _CensusTab extends StatelessWidget {
+class _CensusTab extends StatefulWidget {
   const _CensusTab({
     required this.source,
     required this.onRetry,
@@ -711,77 +711,149 @@ class _CensusTab extends StatelessWidget {
   final void Function(String payerCode, bool selected) onPayerSelectionChanged;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<CensusData>(
-    future: source,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState == ConnectionState.waiting) {
-        return const AppCard(
-          child: SizedBox(
-            height: 120,
-            child: Center(child: CircularProgressIndicator()),
-          ),
-        );
-      }
-      final data = snapshot.data;
-      if (snapshot.hasError || data == null) {
-        return AppCard(
-          child: Row(
-            children: [
-              const Expanded(child: Text('Could not load census data.')),
-              IconButton(
-                tooltip: 'Retry loading census data',
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-              ),
-            ],
-          ),
-        );
-      }
-      return Column(
-        children: [
-          _CensusMetricsPanel(range: range, data: data),
-          const SizedBox(height: 20),
-          _CensusChartPanel(
-            range: range,
-            data: data,
-            selectedPayerCodes: selectedPayerCodes,
-            onToggleAll: () {
-              final selectAll = selectedPayerCodes.length != data.payers.length;
-              for (final payer in data.payers) {
-                onPayerSelectionChanged(payer.code, selectAll);
-              }
-            },
-          ),
-          const SizedBox(height: 20),
-          DistributionPieCard(
-            title: 'Payer distribution',
-            emptyMessage: 'No census data in the selected range.',
-            formatValue: (value) => '${value.round()} days',
-            slices: [
-              for (final (index, payer) in data.payers.indexed)
-                PieSlice(
-                  label: payer.name,
-                  color: _departmentColor(index),
-                  value: range.dates
-                      .where(data.hasData)
-                      .fold<double>(
-                        0,
-                        (sum, date) =>
-                            sum + (data.payerOn(payer.code, date) ?? 0),
-                      ),
+  State<_CensusTab> createState() => _CensusTabState();
+}
+
+class _CensusTabState extends State<_CensusTab> {
+  late Future<FacilityCensusData> _facilities;
+  final Set<String> _selectedFacilities = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _facilities = context.read<CensusRepository>().loadFacilities();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CensusTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      _facilities = context.read<CensusRepository>().loadFacilities();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<FacilityCensusData>(
+    future: _facilities,
+    builder: (context, facilitySnapshot) => FutureBuilder<CensusData>(
+      future: widget.source,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const AppCard(
+            child: SizedBox(
+              height: 120,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          );
+        }
+        final data = snapshot.data;
+        if (snapshot.hasError || data == null) {
+          return AppCard(
+            child: Row(
+              children: [
+                const Expanded(child: Text('Could not load census data.')),
+                IconButton(
+                  tooltip: 'Retry loading census data',
+                  onPressed: widget.onRetry,
+                  icon: const Icon(Icons.refresh),
                 ),
+              ],
+            ),
+          );
+        }
+        final facilityData = facilitySnapshot.data;
+        return Column(
+          children: [
+            _CensusMetricsPanel(range: widget.range, data: data),
+            const SizedBox(height: 20),
+            _CensusChartPanel(
+              range: widget.range,
+              data: data,
+              facilityData: facilityData,
+              selectedFacilities: _selectedFacilities,
+              selectedPayerCodes: widget.selectedPayerCodes,
+              onToggleAll: () {
+                final selectAll =
+                    widget.selectedPayerCodes.length != data.payers.length;
+                for (final payer in data.payers) {
+                  widget.onPayerSelectionChanged(payer.code, selectAll);
+                }
+              },
+            ),
+            const SizedBox(height: 20),
+            DistributionPieCard(
+              title: 'Payer distribution',
+              emptyMessage: 'No census data in the selected range.',
+              formatValue: (value) => '${value.round()} days',
+              slices: [
+                for (final (index, payer) in data.payers.indexed)
+                  PieSlice(
+                    label: payer.name,
+                    color: _departmentColor(index),
+                    value: widget.range.dates
+                        .where(data.hasData)
+                        .fold<double>(
+                          0,
+                          (sum, date) =>
+                              sum + (data.payerOn(payer.code, date) ?? 0),
+                        ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            CensusPayerMatrix(
+              range: widget.range,
+              data: data,
+              selectedPayerCodes: widget.selectedPayerCodes,
+              onPayerSelectionChanged: widget.onPayerSelectionChanged,
+            ),
+            if (facilitySnapshot.connectionState ==
+                ConnectionState.waiting) ...[
+              const SizedBox(height: 20),
+              const Center(child: CircularProgressIndicator()),
+            ] else if (facilitySnapshot.hasError || facilityData == null) ...[
+              const SizedBox(height: 20),
+              AppCard(
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text('Could not load AL and IL census data.'),
+                    ),
+                    IconButton(
+                      tooltip: 'Retry loading facility census',
+                      onPressed: () => setState(() {
+                        _facilities = context
+                            .read<CensusRepository>()
+                            .loadFacilities();
+                      }),
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              for (final facility in facilityData.facilities) ...[
+                const SizedBox(height: 20),
+                FacilityCensusMatrix(
+                  key: ValueKey('facility-matrix-${facility.type}'),
+                  range: widget.range,
+                  data: facilityData,
+                  facility: facility,
+                  selected: _selectedFacilities.contains(facility.type),
+                  onSelectionChanged: (selected) => setState(() {
+                    if (selected) {
+                      _selectedFacilities.add(facility.type);
+                    } else {
+                      _selectedFacilities.remove(facility.type);
+                    }
+                  }),
+                ),
+              ],
             ],
-          ),
-          const SizedBox(height: 20),
-          CensusPayerMatrix(
-            range: range,
-            data: data,
-            selectedPayerCodes: selectedPayerCodes,
-            onPayerSelectionChanged: onPayerSelectionChanged,
-          ),
-        ],
-      );
-    },
+          ],
+        );
+      },
+    ),
   );
 }
 
@@ -860,12 +932,16 @@ class _CensusChartPanel extends StatelessWidget {
   const _CensusChartPanel({
     required this.range,
     required this.data,
+    required this.facilityData,
+    required this.selectedFacilities,
     required this.selectedPayerCodes,
     required this.onToggleAll,
   });
 
   final DashboardDateRange range;
   final CensusData data;
+  final FacilityCensusData? facilityData;
+  final Set<String> selectedFacilities;
   final Set<String> selectedPayerCodes;
   final VoidCallback onToggleAll;
 
@@ -875,13 +951,20 @@ class _CensusChartPanel extends StatelessWidget {
     final selected = payers
         .where((payer) => selectedPayerCodes.contains(payer.code))
         .toList();
+    final facilities = facilityData?.facilities ?? const <FacilityCensus>[];
+    final selectedFacilityData = facilities
+        .where((facility) => selectedFacilities.contains(facility.type))
+        .toList();
     final allValue =
         selectedPayerCodes.length == payers.length && payers.isNotEmpty
         ? true
         : selectedPayerCodes.isEmpty
         ? false
         : null;
-    final hasData = range.dates.any(data.hasData);
+    final hasData =
+        range.dates.any(data.hasData) ||
+        (selectedFacilityData.isNotEmpty &&
+            range.dates.any((date) => facilityData!.hasData(date)));
     List<TrendPoint> points(int? Function(DateTime) value) => [
       for (final date in range.dates)
         TrendPoint('${date.month}/${date.day}', value(date)?.toDouble()),
@@ -902,6 +985,11 @@ class _CensusChartPanel extends StatelessWidget {
                 _LaborLegendItem(
                   label: payer.name,
                   color: _departmentColor(payers.indexOf(payer)),
+                ),
+              for (final facility in selectedFacilityData)
+                _LaborLegendItem(
+                  label: '${facility.type} occupied units',
+                  color: _facilityColor(facility.type),
                 ),
             ],
           ),
@@ -937,6 +1025,15 @@ class _CensusChartPanel extends StatelessWidget {
                             ),
                             color: _departmentColor(payers.indexOf(payer)),
                           ),
+                        for (final facility in selectedFacilityData)
+                          TrendSeries(
+                            label: '${facility.type} occupied units',
+                            points: points(
+                              (date) =>
+                                  facilityData!.occupiedUnits(facility, date),
+                            ),
+                            color: _facilityColor(facility.type),
+                          ),
                       ],
                       axisFormat: TrendAxisFormat.number,
                       startAtZero: true,
@@ -960,6 +1057,9 @@ class _CensusChartPanel extends StatelessWidget {
     );
   }
 }
+
+Color _facilityColor(String type) =>
+    type == 'AL' ? AppTheme.orange : const Color(0xFF4269A4);
 
 class _NoDataCard extends StatelessWidget {
   const _NoDataCard();

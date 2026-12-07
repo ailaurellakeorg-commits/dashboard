@@ -171,6 +171,15 @@ from Labor's and opens on the whole month of the newest export until you pick
 one. Days with no export, or
 after the export date, show as missing.
 
+The `/api/facility-census` endpoint also reads `DATA_DIR\ExpAdmitBase.csv` for
+AL and IL. Their initially collapsed room tables show level of care above payer
+type; the facility checkboxes add occupied-unit totals to the census chart.
+An admission includes its start date and excludes its discharge date; an open
+admission continues through the file's creation date. Days after that date are
+unavailable. Shared units count once in the chart, while their distinct care and
+payer values appear in the cell. The file does not establish historical changes
+in care or payer, and its room list contains only units present in the export.
+
 ## Scheduled exports
 
 Run the installer from an elevated PowerShell using the Windows account that
