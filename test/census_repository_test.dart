@@ -6,54 +6,59 @@ import 'package:http/testing.dart';
 import 'package:laurel_lake_dashboard/repositories/census_repository.dart';
 
 void main() {
-  test(
-    'loads facility stays with exclusive discharge and snapshot cutoff',
-    () async {
-      final repository = HttpCensusRepository(
-        client: MockClient((request) async {
-          expect(request.url.path, '/api/facility-census');
-          return http.Response(
-            jsonEncode({
-              'asOfDate': '2026-11-03',
-              'facilities': [
-                {
-                  'type': 'AL',
-                  'units': [
-                    {
-                      'number': '101',
-                      'stays': [
-                        {
-                          'admissionDate': '2026-11-01',
-                          'dischargeDate': '2026-11-02',
-                          'levelOfCare': 'L1',
-                          'payerType': 'PRIV',
-                        },
-                        {
-                          'admissionDate': '2026-11-02',
-                          'dischargeDate': null,
-                          'levelOfCare': 'L2',
-                          'payerType': 'PRIV',
-                        },
-                      ],
-                    },
-                  ],
+  test('loads facility stays and respects the last-modified cutoff', () async {
+    final repository = HttpCensusRepository(
+      client: MockClient((request) async {
+        expect(request.url.path, '/api/facility-census');
+        return http.Response(
+          jsonEncode({
+            'asOfDate': '2026-11-03',
+            'facilities': [
+              {
+                'type': 'AL',
+                'dailyCensus': {
+                  '2026-11-01': 1,
+                  '2026-11-02': 1,
+                  '2026-11-03': 1,
                 },
-              ],
-            }),
-            200,
-          );
-        }),
-      );
-      final data = await repository.loadFacilities();
-      final facility = data.facilities.single;
-      final unit = facility.units.single;
-      expect(unit.staysOn(DateTime(2026, 10, 31)), isEmpty);
-      expect(unit.staysOn(DateTime(2026, 11, 1)).single.levelOfCare, 'L1');
-      expect(unit.staysOn(DateTime(2026, 11, 2)).single.levelOfCare, 'L2');
-      expect(data.occupiedUnits(facility, DateTime(2026, 11, 3)), 1);
-      expect(data.occupiedUnits(facility, DateTime(2026, 11, 4)), isNull);
-    },
-  );
+                'units': [
+                  {
+                    'number': '101',
+                    'stays': [
+                      {
+                        'admissionDate': '2026-11-01',
+                        'dischargeDate': '2026-11-02',
+                        'levelOfCare': 'L1',
+                        'payerType': 'PRIV',
+                      },
+                      {
+                        'admissionDate': '2026-11-02',
+                        'dischargeDate': null,
+                        'levelOfCare': 'L2',
+                        'payerType': 'PRIV',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+    final data = await repository.loadFacilities();
+    final facility = data.facilities.single;
+    final unit = facility.units.single;
+    expect(unit.staysOn(DateTime(2026, 10, 31)), isEmpty);
+    expect(unit.staysOn(DateTime(2026, 11, 1)).single.levelOfCare, 'L1');
+    expect(unit.staysOn(DateTime(2026, 11, 2)).single.levelOfCare, 'L2');
+    expect(data.occupiedUnits(facility, DateTime(2026, 11, 3)), 1);
+    expect(data.occupiedUnits(facility, DateTime(2026, 11, 4)), isNull);
+    expect(data.hasData(facility, DateTime(2026, 11, 3)), isTrue);
+    expect(data.hasData(facility, DateTime(2026, 11, 4)), isFalse);
+    expect(facility.censusOn(DateTime(2026, 11, 2)), 1);
+  });
 
   test('loads census months and answers per-day lookups', () async {
     final repository = HttpCensusRepository(

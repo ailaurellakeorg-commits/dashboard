@@ -3,7 +3,8 @@ import json
 import os
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from collections import defaultdict
+from datetime import datetime, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -366,13 +367,18 @@ def load_facility_census(data_dir):
     path = Path(data_dir) / "ExpAdmitBase.csv"
     rows = _read_csv(
         path,
-        ("Facility_Type", "Unit_Number", "AdmissionDate", "DischargeDate", "Level_of_Care", "Payor_Type"),
+        (
+            "Facility_Type", "Unit_Number", "AdmissionDate", "DischargeDate",
+            "Level_of_Care", "Payor_Type", "Profile_ID",
+        ),
     )
+    as_of_date = datetime.fromtimestamp(path.stat().st_mtime).date()
     facilities = {"AL": {}, "IL": {}}
+    resident_intervals = {"AL": defaultdict(list), "IL": defaultdict(list)}
     for row in rows:
         facility = row["Facility_Type"].upper()
         unit = row["Unit_Number"]
-        if facility not in facilities or not unit or not row["AdmissionDate"]:
+        if facility not in facilities or not row["AdmissionDate"]:
             continue
         admission = datetime.strptime(row["AdmissionDate"], "%m/%d/%Y").date()
         discharge = (
@@ -381,19 +387,47 @@ def load_facility_census(data_dir):
         )
         if discharge is not None and discharge < admission:
             raise ValueError(f"Discharge precedes admission for {facility} unit {unit}")
-        facilities[facility].setdefault(unit, []).append(
-            {
-                "admissionDate": admission.isoformat(),
-                "dischargeDate": discharge.isoformat() if discharge else None,
-                "levelOfCare": row["Level_of_Care"],
-                "payerType": row["Payor_Type"],
-            }
-        )
+        if unit:
+            facilities[facility].setdefault(unit, []).append(
+                {
+                    "admissionDate": admission.isoformat(),
+                    "dischargeDate": discharge.isoformat() if discharge else None,
+                    "levelOfCare": row["Level_of_Care"],
+                    "payerType": row["Payor_Type"],
+                }
+            )
+        interval_end = min(discharge or (as_of_date + timedelta(days=1)), as_of_date + timedelta(days=1))
+        if admission <= as_of_date and interval_end > admission:
+            resident_intervals[facility][row["Profile_ID"]].append((admission, interval_end))
+
+    daily_census = {"AL": {}, "IL": {}}
+    for facility, residents in resident_intervals.items():
+        events = defaultdict(int)
+        first_date = as_of_date
+        for intervals in residents.values():
+            merged = []
+            for start, end in sorted(intervals):
+                if merged and start <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+                else:
+                    merged.append((start, end))
+            for start, end in merged:
+                first_date = min(first_date, start)
+                events[start] += 1
+                events[end] -= 1
+        census = 0
+        day = first_date
+        while day <= as_of_date:
+            census += events[day]
+            daily_census[facility][day.isoformat()] = census
+            day += timedelta(days=1)
+
     return {
-        "asOfDate": datetime.fromtimestamp(path.stat().st_ctime).date().isoformat(),
+        "asOfDate": as_of_date.isoformat(),
         "facilities": [
             {
                 "type": facility,
+                "dailyCensus": daily_census[facility],
                 "units": [
                     {"number": unit, "stays": stays}
                     for unit, stays in sorted(units.items())

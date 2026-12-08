@@ -11,7 +11,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
       super(
         DashboardState(
           range: _defaultRange(now ?? DateTime.now),
-          censusRange: _defaultRange(now ?? DateTime.now),
+          censusRange: _defaultCensusRange(now ?? DateTime.now),
         ),
       ) {
     on<DashboardDateRangeChanged>(
@@ -51,6 +51,17 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     );
     return DashboardDateRange(
       start: start.isBefore(available.start) ? available.start : start,
+      end: available.end,
+    );
+  }
+
+  static DashboardDateRange _defaultCensusRange(DateTime Function() now) {
+    final available = _availableRange(now);
+    final monthStart = DateTime(available.end.year, available.end.month);
+    return DashboardDateRange(
+      start: monthStart.isBefore(available.start)
+          ? available.start
+          : monthStart,
       end: available.end,
     );
   }

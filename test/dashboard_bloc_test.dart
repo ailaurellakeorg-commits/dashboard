@@ -9,7 +9,7 @@ void main() {
 
     expect(bloc.state.range.start, DateTime(2026, 10, 21));
     expect(bloc.state.range.end, DateTime(2026, 11, 3));
-    expect(bloc.state.censusRange.start, DateTime(2026, 10, 21));
+    expect(bloc.state.censusRange.start, DateTime(2026, 11, 1));
     expect(bloc.state.censusRange.end, DateTime(2026, 11, 3));
     expect(bloc.availableRange.start, DateTime(2026, 10));
     expect(bloc.availableRange.end, DateTime(2026, 11, 3));
@@ -21,6 +21,8 @@ void main() {
 
     expect(bloc.state.range.start, DateTime(2026, 10));
     expect(bloc.state.range.end, DateTime(2026, 10, 7));
+    expect(bloc.state.censusRange.start, DateTime(2026, 10, 1));
+    expect(bloc.state.censusRange.end, DateTime(2026, 10, 7));
     await bloc.close();
   });
 

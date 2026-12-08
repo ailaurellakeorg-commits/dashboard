@@ -16,18 +16,24 @@ import 'package:laurel_lake_dashboard/ui/widgets/trend_chart.dart';
 void main() {
   Future<void> pumpApp(
     WidgetTester tester, {
+    bool startOnCensus = false,
     bool failFacilities = false,
+    JobHoursRepository? jobHoursRepository,
   }) async {
     await tester.pumpWidget(
       LaurelLakeDashboardApp(
         now: () => DateTime(2026, 11, 3),
         laborDirectoryRepository: _FakeLaborDirectoryRepository(),
         timeTrackingRepository: _FakeTimeTrackingRepository(),
-        jobHoursRepository: _FakeJobHoursRepository(),
+        jobHoursRepository: jobHoursRepository ?? _FakeJobHoursRepository(),
         censusRepository: _FakeCensusRepository(failFacilities: failFacilities),
       ),
     );
     await tester.pumpAndSettle();
+    if (!startOnCensus) {
+      await tester.tap(find.text('Labor').first);
+      await tester.pumpAndSettle();
+    }
   }
 
   String metric(WidgetTester tester, String label) => tester
@@ -171,17 +177,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Census metrics'), findsOneWidget);
-    expect(metric(tester, 'Average census'), '26.0');
-    expect(metric(tester, 'Peak census'), '41');
+    expect(metric(tester, 'Average census'), '12.0');
+    expect(metric(tester, 'Peak census'), '13');
     expect(metric(tester, 'Lowest census'), '11');
-    expect(metric(tester, 'Latest census'), '41');
-    expect(find.text('October 1–31, 2026'), findsOneWidget);
+    expect(metric(tester, 'Latest census'), '13');
+    expect(find.text('November 1–3, 2026'), findsOneWidget);
     expect(find.byType(MultiTrendChart), findsOneWidget);
     expect(find.text('Private Pay'), findsNWidgets(2));
     expect(find.text('Payer distribution'), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('pie-total'))).data,
-      '806 days',
+      '36 days',
     );
 
     final showAll = const ValueKey('toggle-all-payers');
@@ -197,10 +203,20 @@ void main() {
     expect(chart.startAtZero, isTrue);
     expect(
       chart.series.first.points.map((point) => point.value).whereType<double>(),
-      hasLength(31),
+      hasLength(3),
     );
     expect(find.text('N/A'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dashboard opens on Census for the current month', (
+    tester,
+  ) async {
+    await pumpApp(tester, startOnCensus: true);
+
+    expect(find.text('Census metrics'), findsOneWidget);
+    expect(find.text('November 1–3, 2026'), findsOneWidget);
+    expect(find.text('Labor metrics'), findsNothing);
   });
 
   testWidgets('Job Hours tab supports day and pay-period views', (
@@ -265,22 +281,27 @@ void main() {
 
       expect(find.text('AL census'), findsOneWidget);
       expect(find.text('IL census'), findsOneWidget);
+      expect(find.text('UNIT'), findsNothing);
+      expect(find.text('Level of care / payer'), findsNothing);
       expect(
         find.byKey(
           const ValueKey(
-            'facility-AL-2026-10-01T00:00:00.000-2026-10-31T00:00:00.000',
+            'facility-AL-2026-11-01T00:00:00.000-2026-11-03T00:00:00.000',
           ),
         ),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.byKey(
           const ValueKey(
-            'facility-IL-2026-10-01T00:00:00.000-2026-10-31T00:00:00.000',
+            'facility-IL-2026-11-01T00:00:00.000-2026-11-03T00:00:00.000',
           ),
         ),
-        findsNothing,
+        findsOneWidget,
       );
+      expect(find.text('101'), findsNothing);
+      expect(find.text('201'), findsNothing);
+      expect(find.text('Total census'), findsNWidgets(3));
 
       final alSelection = find.byKey(const ValueKey('facility-toggle-AL'));
       await tester.ensureVisible(alSelection);
@@ -288,10 +309,10 @@ void main() {
       await tester.pumpAndSettle();
       var chart = tester.widget<MultiTrendChart>(find.byType(MultiTrendChart));
       final alSeries = chart.series.singleWhere(
-        (series) => series.label == 'AL occupied units',
+        (series) => series.label == 'AL census',
       );
-      expect(alSeries.points[29].value, 1);
-      expect(alSeries.points[30].value, isNull);
+      expect(alSeries.points.first.value, 2);
+      expect(alSeries.points.last.value, 2);
 
       final expandAl = find.byKey(const ValueKey('facility-expand-AL'));
       await tester.ensureVisible(expandAl);
@@ -300,7 +321,7 @@ void main() {
       expect(find.text('101'), findsOneWidget);
       expect(find.text('L1 + L2'), findsWidgets);
       expect(find.text('PRIV'), findsWidgets);
-      expect(find.text('N/A'), findsWidgets);
+      expect(find.text('N/A'), findsNothing);
 
       await tester.ensureVisible(expandAl);
       await tester.tap(expandAl);
@@ -313,7 +334,7 @@ void main() {
       chart = tester.widget<MultiTrendChart>(find.byType(MultiTrendChart));
       expect(
         chart.series.map((series) => series.label),
-        containsAll(['AL occupied units', 'IL occupied units']),
+        containsAll(['AL census', 'IL census']),
       );
       await tester.ensureVisible(alSelection);
       await tester.tap(alSelection);
@@ -321,12 +342,9 @@ void main() {
       chart = tester.widget<MultiTrendChart>(find.byType(MultiTrendChart));
       expect(
         chart.series.map((series) => series.label),
-        isNot(contains('AL occupied units')),
+        isNot(contains('AL census')),
       );
-      expect(
-        chart.series.map((series) => series.label),
-        contains('IL occupied units'),
-      );
+      expect(chart.series.map((series) => series.label), contains('IL census'));
       expect(tester.takeException(), isNull);
     },
   );
@@ -340,6 +358,24 @@ void main() {
     expect(find.text('Census metrics'), findsOneWidget);
     expect(find.text('Could not load AL and IL census data.'), findsOneWidget);
     expect(find.byType(MultiTrendChart), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SNF, AL, and IL total census rows show daily PPD', (
+    tester,
+  ) async {
+    await pumpApp(tester, jobHoursRepository: _FakePpdJobHoursRepository());
+    await tester.tap(find.text('Census'));
+    await tester.pumpAndSettle();
+    expect(find.text('PPD 1.82'), findsOneWidget);
+    expect(find.text('PPD 6.00'), findsOneWidget);
+    expect(find.text('PPD 12.00'), findsOneWidget);
+
+    final expandAl = find.byKey(const ValueKey('facility-expand-AL'));
+    await tester.ensureVisible(expandAl);
+    await tester.tap(expandAl);
+    await tester.pumpAndSettle();
+    expect(find.text('101'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -361,6 +397,7 @@ void main() {
               ),
               data: data,
               facility: data.facilities.first,
+              jobHours: null,
               selected: false,
               onSelectionChanged: (_) {},
             ),
@@ -522,9 +559,9 @@ class _FakeJobHoursRepository implements JobHoursRepository {
         ],
       ),
       JobHoursSnapshot(
-        sourceFile: 'job_hours_yesterday_20261030_at_20261031000000.xml',
-        startDate: DateTime(2026, 10, 30),
-        exportedAt: DateTime(2026, 10, 31),
+        sourceFile: 'job_hours_yesterday_20261101_at_20261102000000.xml',
+        startDate: DateTime(2026, 11, 1),
+        exportedAt: DateTime(2026, 11, 2),
         payCodes: const ['RG1', 'RG2'],
         totalsByPayCode: const {'RG1': 4, 'RG2': 2.5},
         totalHours: 6.5,
@@ -577,10 +614,17 @@ class _FakeCensusRepository implements CensusRepository {
   Future<FacilityCensusData> loadFacilities() async {
     if (failFacilities) throw StateError('Missing facility census');
     return FacilityCensusData(
-      asOfDate: DateTime(2026, 10, 30),
+      asOfDate: DateTime(2026, 11, 3),
       facilities: [
         FacilityCensus(
           type: 'AL',
+          dailyCensus: {
+            for (var day = 1; day <= 31; day++)
+              '2026-10-${day.toString().padLeft(2, '0')}': 2,
+            '2026-11-01': 2,
+            '2026-11-02': 2,
+            '2026-11-03': 2,
+          },
           units: [
             FacilityCensusUnit(
               number: '101',
@@ -603,6 +647,13 @@ class _FakeCensusRepository implements CensusRepository {
         ),
         FacilityCensus(
           type: 'IL',
+          dailyCensus: {
+            for (var day = 1; day <= 31; day++)
+              '2026-10-${day.toString().padLeft(2, '0')}': 1,
+            '2026-11-01': 1,
+            '2026-11-02': 1,
+            '2026-11-03': 1,
+          },
           units: [
             FacilityCensusUnit(
               number: '201',
@@ -624,6 +675,7 @@ class _FakeCensusRepository implements CensusRepository {
   @override
   Future<CensusData> load() async {
     final days = List.generate(31, (index) => index + 1);
+    const novemberDays = [1, 2, 3];
     return CensusData(
       months: [
         CensusMonth(
@@ -647,9 +699,79 @@ class _FakeCensusRepository implements CensusRepository {
           ],
           totalByDay: {for (final day in days) day: 10 + day},
         ),
+        CensusMonth(
+          year: 2026,
+          month: 11,
+          sourceFile: '20261103044048.json',
+          extractedAt: DateTime(2026, 11, 3, 4, 40),
+          payers: [
+            CensusPayer(
+              name: 'Private Pay',
+              code: 'PVT',
+              type: 'Paid',
+              dailyByDay: {for (final day in novemberDays) day: 10},
+            ),
+            CensusPayer(
+              name: 'Medicare A',
+              code: 'MCA',
+              type: 'Paid',
+              dailyByDay: {for (final day in novemberDays) day: day},
+            ),
+          ],
+          totalByDay: {for (final day in novemberDays) day: 10 + day},
+        ),
       ],
     );
   }
+}
+
+class _FakePpdJobHoursRepository implements JobHoursRepository {
+  @override
+  Future<JobHoursData> load() async => JobHoursData(
+    days: [
+      JobHoursSnapshot(
+        sourceFile: 'job_hours_yesterday_20261101_at_20261102000000.xml',
+        startDate: DateTime(2026, 11, 1),
+        exportedAt: DateTime(2026, 11, 2),
+        payCodes: const ['RG1'],
+        totalsByPayCode: const {'RG1': 40},
+        totalHours: 40,
+        entries: const [
+          JobHoursEntry(
+            jobCode: 'RN Floor Nurse',
+            hours: {'RG1': 8},
+            totalHours: 8,
+          ),
+          JobHoursEntry(
+            jobCode: 'LPN Charge Nurse',
+            hours: {'RG1': 4},
+            totalHours: 4,
+          ),
+          JobHoursEntry(
+            jobCode: 'CNA/Nursing Asst-SNF',
+            hours: {'RG1': 8},
+            totalHours: 8,
+          ),
+          JobHoursEntry(
+            jobCode: 'CNA/Nursing Asst-AL',
+            hours: {'RG1': 6},
+            totalHours: 6,
+          ),
+          JobHoursEntry(
+            jobCode: 'Medication Aide - Certified',
+            hours: {'RG1': 2},
+            totalHours: 2,
+          ),
+          JobHoursEntry(
+            jobCode: 'LPN - Assisted Living',
+            hours: {'RG1': 4},
+            totalHours: 4,
+          ),
+        ],
+      ),
+    ],
+    periods: const [],
+  );
 }
 
 class _FakeLaborDirectoryRepository implements LaborDirectoryRepository {

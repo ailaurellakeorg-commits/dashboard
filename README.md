@@ -167,18 +167,25 @@ export for each month (the month comes from the report's `period`, such as
 payer per day. The Census section filters those days by its own date range
 and shows average, peak, lowest and latest census, a daily chart (total plus the
 payers ticked in the matrix), and a payer-by-day matrix. The range is separate
-from Labor's and opens on the whole month of the newest export until you pick
-one. Days with no export, or
-after the export date, show as missing.
+from Labor's and opens on the current calendar month through today. Days with
+no export, or after the export date, show as missing.
 
 The `/api/facility-census` endpoint also reads `DATA_DIR\ExpAdmitBase.csv` for
 AL and IL. Their initially collapsed room tables show level of care above payer
-type; the facility checkboxes add occupied-unit totals to the census chart.
-An admission includes its start date and excludes its discharge date; an open
-admission continues through the file's creation date. Days after that date are
-unavailable. Shared units count once in the chart, while their distinct care and
-payer values appear in the cell. The file does not establish historical changes
-in care or payer, and its room list contains only units present in the export.
+type; the facility checkboxes add daily resident census to the chart. An
+admission includes its start date and excludes its discharge date; an open
+admission is treated as active through the file's last-modified date. Days after
+that date are unavailable; file creation time is ignored. Room rows show each unit,
+while total census counts distinct active profiles, including multiple residents
+sharing a unit.
+
+Daily PPD appears in the Total Census row where same-day census and Job Hours
+data are available. SNF PPD is `(RN Floor Nurse + LPN Charge Nurse +
+CNA/Nursing Asst-SNF hours) / SNF census`. AL and IL PPD use
+`(CNA/Nursing Asst-AL + Medication Aide - Certified + LPN - Assisted Living
+hours) / facility census`. A missing daily snapshot or zero census displays PPD
+as unavailable. The file does not establish historical changes in care or payer,
+and its room list contains only units present in the export.
 
 ## Scheduled exports
 

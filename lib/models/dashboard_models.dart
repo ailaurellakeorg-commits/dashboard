@@ -287,6 +287,45 @@ class JobHoursData {
     for (final snapshot in [...days, ...periods])
       for (final entry in snapshot.entries) entry.jobCode,
   }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+  double? ppdOn(
+    DateTime date, {
+    required int? census,
+    required List<String> jobCodes,
+  }) {
+    if (census == null ||
+        census <= 0 ||
+        !this.jobCodes.toSet().containsAll(jobCodes)) {
+      return null;
+    }
+    final snapshot = days
+        .where(
+          (item) =>
+              item.startDate.year == date.year &&
+              item.startDate.month == date.month &&
+              item.startDate.day == date.day,
+        )
+        .firstOrNull;
+    if (snapshot == null) return null;
+    final hours = jobCodes.fold<double>(
+      0,
+      (total, code) => total + snapshot.hoursForJobCode(code),
+    );
+    return hours / census;
+  }
+}
+
+abstract final class CensusPpdJobCodes {
+  static const snf = [
+    'RN Floor Nurse',
+    'LPN Charge Nurse',
+    'CNA/Nursing Asst-SNF',
+  ];
+  static const assistedLiving = [
+    'CNA/Nursing Asst-AL',
+    'Medication Aide - Certified',
+    'LPN - Assisted Living',
+  ];
 }
 
 enum LaborViewMode { day, period }
@@ -421,19 +460,28 @@ class FacilityCensusData {
   final DateTime asOfDate;
   final List<FacilityCensus> facilities;
 
-  bool hasData(DateTime date) =>
-      !DateTime(date.year, date.month, date.day).isAfter(asOfDate);
+  bool hasData(FacilityCensus facility, DateTime date) =>
+      !DateTime(date.year, date.month, date.day).isAfter(asOfDate) &&
+      facility.censusOn(date) != null;
 
-  int? occupiedUnits(FacilityCensus facility, DateTime date) => hasData(date)
+  int? occupiedUnits(FacilityCensus facility, DateTime date) =>
+      hasData(facility, date)
       ? facility.units.where((unit) => unit.staysOn(date).isNotEmpty).length
       : null;
 }
 
 class FacilityCensus {
-  const FacilityCensus({required this.type, required this.units});
+  const FacilityCensus({
+    required this.type,
+    required this.units,
+    required this.dailyCensus,
+  });
 
   factory FacilityCensus.fromJson(Map<String, dynamic> json) => FacilityCensus(
     type: json['type'] as String,
+    dailyCensus: (json['dailyCensus'] as Map<String, dynamic>).map(
+      (date, census) => MapEntry(date, (census as num).toInt()),
+    ),
     units: [
       for (final unit in json['units'] as List<dynamic>)
         FacilityCensusUnit.fromJson(unit as Map<String, dynamic>),
@@ -442,6 +490,12 @@ class FacilityCensus {
 
   final String type;
   final List<FacilityCensusUnit> units;
+  final Map<String, int> dailyCensus;
+
+  int? censusOn(DateTime date) =>
+      dailyCensus['${date.year.toString().padLeft(4, '0')}-'
+          '${date.month.toString().padLeft(2, '0')}-'
+          '${date.day.toString().padLeft(2, '0')}'];
 }
 
 class FacilityCensusUnit {

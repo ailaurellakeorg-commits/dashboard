@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:laurel_lake_dashboard/models/dashboard_models.dart';
 import 'package:laurel_lake_dashboard/repositories/job_hours_repository.dart';
 
 void main() {
@@ -70,6 +71,72 @@ void main() {
     expect(data.periods.single.hoursForJobCode('Nursing'), 40);
     expect(data.jobCodes, ['Nursing']);
   });
+
+  test(
+    'calculates daily PPD from selected job codes and resident census',
+    () async {
+      final data = JobHoursData(
+        days: [
+          JobHoursSnapshot(
+            sourceFile: 'daily.xml',
+            startDate: DateTime(2026, 11, 1),
+            exportedAt: DateTime(2026, 11, 2),
+            payCodes: const ['RG1'],
+            totalsByPayCode: const {},
+            totalHours: 19,
+            entries: const [
+              JobHoursEntry(
+                jobCode: 'RN Floor Nurse',
+                hours: {'RG1': 8},
+                totalHours: 8,
+              ),
+              JobHoursEntry(
+                jobCode: 'LPN Charge Nurse',
+                hours: {'RG1': 5},
+                totalHours: 5,
+              ),
+              JobHoursEntry(
+                jobCode: 'CNA/Nursing Asst-SNF',
+                hours: {'RG1': 6},
+                totalHours: 6,
+              ),
+              JobHoursEntry(
+                jobCode: 'Dietary',
+                hours: {'RG1': 90},
+                totalHours: 90,
+              ),
+            ],
+          ),
+        ],
+        periods: const [],
+      );
+
+      expect(
+        data.ppdOn(
+          DateTime(2026, 11, 1),
+          census: 10,
+          jobCodes: CensusPpdJobCodes.snf,
+        ),
+        1.9,
+      );
+      expect(
+        data.ppdOn(
+          DateTime(2026, 11, 2),
+          census: 10,
+          jobCodes: CensusPpdJobCodes.snf,
+        ),
+        isNull,
+      );
+      expect(
+        data.ppdOn(
+          DateTime(2026, 11, 1),
+          census: 0,
+          jobCodes: CensusPpdJobCodes.snf,
+        ),
+        isNull,
+      );
+    },
+  );
 
   test('surfaces server errors', () async {
     final repository = HttpJobHoursRepository(

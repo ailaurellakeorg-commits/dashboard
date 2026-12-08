@@ -306,6 +306,7 @@ class FacilityCensusMatrix extends StatefulWidget {
     required this.range,
     required this.data,
     required this.facility,
+    required this.jobHours,
     required this.selected,
     required this.onSelectionChanged,
   });
@@ -313,6 +314,7 @@ class FacilityCensusMatrix extends StatefulWidget {
   final DashboardDateRange range;
   final FacilityCensusData data;
   final FacilityCensus facility;
+  final JobHoursData? jobHours;
   final bool selected;
   final ValueChanged<bool> onSelectionChanged;
 
@@ -332,8 +334,8 @@ class _FacilityCensusMatrixState extends State<FacilityCensusMatrix> {
           'facility-${facility.type}-${widget.range.start.toIso8601String()}-${widget.range.end.toIso8601String()}',
       title: '${facility.type} census',
       description:
-          '${facility.units.length} recorded units · occupied units per day',
-      expanded: _expanded,
+          '${facility.units.length} recorded units · residents in house per day',
+      expanded: true,
       headerLeading: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -353,39 +355,66 @@ class _FacilityCensusMatrixState extends State<FacilityCensusMatrix> {
           ),
         ],
       ),
-      rowCount: facility.units.length,
+      rowCount: _expanded ? facility.units.length + 1 : 1,
       columnCount: dates.length,
       leadingColumnWidth: 250,
       dataColumnWidth: 130,
       headerHeight: 72,
       rowHeight: 72,
-      cornerBuilder: (_) => const MatrixHeaderCell(
-        title: 'UNIT',
-        detail: 'Level of care / payer',
-        leading: true,
-      ),
-      rowHeaderBuilder: (context, row) => MatrixHeaderCell(
-        title: facility.units[row].number,
-        detail: '',
-        leading: true,
-      ),
+      cornerBuilder: (_) => const SizedBox.shrink(),
+      rowHeaderBuilder: (context, row) => row == 0
+          ? const MatrixHeaderCell(
+              title: 'Total census',
+              detail: 'Residents',
+              leading: true,
+            )
+          : MatrixHeaderCell(
+              title: facility.units[row - 1].number,
+              detail: '',
+              leading: true,
+            ),
       columnHeaderBuilder: (context, column) {
         final date = dates[column];
-        final total = widget.data.occupiedUnits(facility, date);
+        final total = facility.censusOn(date);
         return MatrixHeaderCell(
           title: formatShortDate(date),
-          detail: total == null
-              ? 'No data\nreported'
-              : '$total occupied\nunits',
+          detail: total == null ? 'No data\nreported' : '$total residents',
           missing: total == null,
         );
       },
       cellBuilder: (context, row, column) {
         final date = dates[column];
-        if (!widget.data.hasData(date)) {
-          return const MatrixValueCell(primary: 'N/A', missing: true);
+        if (!widget.data.hasData(facility, date)) {
+          return MatrixValueCell(
+            primary: 'N/A',
+            secondary:
+                row == 0 && (facility.type == 'AL' || facility.type == 'IL')
+                ? 'PPD N/A'
+                : null,
+            missing: true,
+          );
         }
-        final stays = facility.units[row].staysOn(date);
+        if (row == 0) {
+          final census = facility.censusOn(date);
+          if (census == null) {
+            return const MatrixValueCell(primary: 'N/A', missing: true);
+          }
+          final ppd = facility.type == 'AL' || facility.type == 'IL'
+              ? widget.jobHours?.ppdOn(
+                  date,
+                  census: census,
+                  jobCodes: CensusPpdJobCodes.assistedLiving,
+                )
+              : null;
+          return MatrixValueCell(
+            primary: '$census',
+            secondary: facility.type == 'AL' || facility.type == 'IL'
+                ? 'PPD ${ppd?.toStringAsFixed(2) ?? 'N/A'}'
+                : null,
+            emphasized: true,
+          );
+        }
+        final stays = facility.units[row - 1].staysOn(date);
         if (stays.isEmpty) return const MatrixValueCell(primary: '\u2014');
         final care = stays
             .map(
@@ -415,12 +444,14 @@ class CensusPayerMatrix extends StatelessWidget {
     super.key,
     required this.range,
     required this.data,
+    required this.jobHours,
     required this.selectedPayerCodes,
     required this.onPayerSelectionChanged,
   });
 
   final DashboardDateRange range;
   final CensusData data;
+  final JobHoursData? jobHours;
   final Set<String> selectedPayerCodes;
   final void Function(String payerCode, bool selected) onPayerSelectionChanged;
 
@@ -429,14 +460,12 @@ class CensusPayerMatrix extends StatelessWidget {
     final dates = range.dates.reversed.toList();
     final payers = data.payers;
     final reportedDays = dates.where(data.hasData).length;
-
-    // Row 0 is the facility total; payer rows follow.
     return DetailMatrix(
       matrixId:
           'census-${range.start.toIso8601String()}-${range.end.toIso8601String()}',
       title: 'Census by payer',
       description:
-          '${payers.length} payers \u00b7 residents in house per day \u00b7 '
+          '${payers.length} payers · residents in house per day · '
           '$reportedDays/${dates.length} days reported',
       rowCount: payers.length + 1,
       columnCount: dates.length,
@@ -474,7 +503,7 @@ class CensusPayerMatrix extends StatelessWidget {
             Expanded(
               child: MatrixHeaderCell(
                 title: payer.name,
-                detail: '${payer.code} \u00b7 ${payer.type}',
+                detail: '${payer.code} · ${payer.type}',
                 leading: true,
               ),
             ),
@@ -496,10 +525,24 @@ class CensusPayerMatrix extends StatelessWidget {
             ? data.totalOn(date)
             : data.payerOn(payers[row - 1].code, date);
         if (value == null) {
-          return const MatrixValueCell(primary: 'N/A', missing: true);
+          return MatrixValueCell(
+            primary: 'N/A',
+            secondary: row == 0 ? 'PPD N/A' : null,
+            missing: true,
+          );
         }
+        final ppd = row == 0
+            ? jobHours?.ppdOn(
+                date,
+                census: value,
+                jobCodes: CensusPpdJobCodes.snf,
+              )
+            : null;
         return MatrixValueCell(
           primary: value == 0 ? '\u2014' : '$value',
+          secondary: row == 0
+              ? 'PPD ${ppd?.toStringAsFixed(2) ?? 'N/A'}'
+              : null,
           emphasized: row == 0,
         );
       },
