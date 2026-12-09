@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import os
 import re
@@ -120,6 +121,33 @@ def _open_report_setup(page) -> None:
     _click(page, report_link)
     page.wait_for_url(re.compile(r"rp_detailedcensusWMY\.jsp"), timeout=STEP_TIMEOUT_MS)
     _pause(page)
+
+
+def _select_current_period(page, current_date: datetime) -> None:
+    month = page.locator('select[name="ESOLmonth"]')
+    year = page.locator('select[name="ESOLyear"]')
+    year.select_option(value=str(current_date.year), timeout=STEP_TIMEOUT_MS)
+    _pause(page)
+    month.select_option(value=str(current_date.month), timeout=STEP_TIMEOUT_MS)
+    _pause(page)
+    if (
+        year.input_value() != str(current_date.year)
+        or month.input_value() != str(current_date.month)
+    ):
+        raise RuntimeError("Could not select the current census reporting period.")
+    print(
+        f"Selected census period: {calendar.month_name[current_date.month]} {current_date.year}",
+        flush=True,
+    )
+
+
+def _validate_report_period(period: str, current_date: datetime) -> None:
+    expected = (
+        f"Monthly Census - Ending {calendar.month_name[current_date.month]} "
+        f"{current_date.year}"
+    )
+    if " ".join(period.split()).casefold() != expected.casefold():
+        raise ValueError(f"Census report period was {period!r}; expected {expected!r}.")
 
 
 def _select_only_target_section(page) -> None:
@@ -271,11 +299,14 @@ def export_census(*, output_dir: Path, keep_browser_open: bool, headless: bool =
             page = context.new_page()
             _log_in(page)
             _open_report_setup(page)
+            current_date = datetime.now()
+            _select_current_period(page, current_date)
             _select_only_target_section(page)
             report = _run_report(page, context)
 
             extracted_at = datetime.now()
             document = _build_document(report.evaluate(TABLES_SCRIPT), extracted_at)
+            _validate_report_period(document["period"], extracted_at)
             target = _save(document, output_dir, extracted_at)
             if keep_browser_open:
                 print(f"Saved census JSON to: {target}", flush=True)

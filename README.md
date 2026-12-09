@@ -153,7 +153,9 @@ Put the PointClickCare login in `scripts/census_credentials.txt` using the same
 opens visible Chromium in a fresh temporary context, completes the two-step
 sign-in, opens `ADMIN > Reports > Detailed Census`, checks only
 `Summary By Payer (by Day)` under `Show These Sections`, runs the report, and
-reads the report tab into JSON. It pauses three seconds after every click. The
+reads the report tab into JSON. It selects the current month and year and checks
+the generated report's period before saving. It pauses three seconds after every
+click. The
 file is named `YYYYMMDDHHMMSS.json` and saved to `C:\DATA\census` (creating the
 folder if needed); set `CENSUS_OUTPUT_DIR` or pass `--output-dir` to change it,
 pass `--keep-open` to leave Chromium open after saving, or pass `--headless` to
@@ -207,9 +209,16 @@ Playwright browser directory and attendance download directory for the task.
 The machine must be running, and the task skips a start if the previous run is
 still going and stops a run after an hour. Re-running the installer replaces
 the task. The attendance export only retrieves Yesterday and Previous Period;
-missed daily reports are not automatically backfilled. Because the task runs
-project code as `SYSTEM`, protect the project, Python installation, and browser
-files from untrusted modifications.
+missed daily reports are not automatically backfilled. Each exporter writes its
+output, start/end timestamps, duration, and exit status to a separate file under
+`C:\DATA\logs`, named `attendance_export_YYYYMMDDHHMMSS.log` or
+`census_export_YYYYMMDDHHMMSS.log`. Each run also writes
+`export_session_YYYYMMDDHHMMSS.log`, which lists the scripts run, links their
+log filenames, and records each result and the overall session status. Each run
+deletes its own export and session log files last modified more than one calendar
+month ago; unrelated files are left untouched. Cleanup results are recorded in
+the session log. Because the task runs project code as `SYSTEM`, protect the
+project, Python installation, and browser files from untrusted modifications.
 
 ## Project structure
 
